@@ -1,6 +1,5 @@
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'chrome.dart' show BahaInteractiveRegion;
 import 'native_http_rating.dart';
 
 class NativeHttpPlaybackConsent extends StatelessWidget {
@@ -187,9 +186,6 @@ class _ConsentPrimaryButton extends StatefulWidget {
 class _ConsentPrimaryButtonState extends State<_ConsentPrimaryButton> {
   static const _shadowBlue = Color(0x5C007AFF);
 
-  bool _pressed = false;
-  bool _hovered = false;
-  bool _focused = false;
   FocusHighlightMode _highlightMode = FocusManager.instance.highlightMode;
 
   bool get _enabled => widget.onPressed != null;
@@ -198,15 +194,6 @@ class _ConsentPrimaryButtonState extends State<_ConsentPrimaryButton> {
   void initState() {
     super.initState();
     FocusManager.instance.addHighlightModeListener(_handleHighlightModeChange);
-  }
-
-  @override
-  void didUpdateWidget(covariant _ConsentPrimaryButton oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!_enabled && (_pressed || _hovered)) {
-      _pressed = false;
-      _hovered = false;
-    }
   }
 
   @override
@@ -222,144 +209,113 @@ class _ConsentPrimaryButtonState extends State<_ConsentPrimaryButton> {
     setState(() => _highlightMode = mode);
   }
 
-  void _setPressed(bool value) {
-    if (_pressed == value) return;
-    setState(() => _pressed = value);
-  }
-
   @override
   Widget build(BuildContext context) {
     final enabled = _enabled;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final showFocusRing =
-        enabled && _focused && _highlightMode == FocusHighlightMode.traditional;
-    final top = _pressed
-        ? const Color(0xFF2893FF)
-        : _hovered
-        ? const Color(0xFF2491FF)
-        : const Color(0xFF1B8BFF);
-    final bottom = _pressed
-        ? const Color(0xFF0A7AFF)
-        : _hovered
-        ? const Color(0xFF0578FA)
-        : const Color(0xFF0072F2);
-    final capsule = StadiumBorder(
-      side: BorderSide(
-        color: showFocusRing ? Colors.white : const Color(0x47FFFFFF),
-        width: showFocusRing ? 1.5 : 0.75,
-      ),
-    );
-
     return Semantics(
       button: true,
       enabled: enabled,
       label: widget.label,
       onTap: enabled ? widget.onPressed : null,
-      child: Focus(
-        canRequestFocus: enabled,
-        onFocusChange: (focused) => setState(() => _focused = focused),
-        child: Shortcuts(
-          shortcuts: const {
-            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-          },
-          child: Actions(
-            actions: {
-              ActivateIntent: CallbackAction<ActivateIntent>(
-                onInvoke: (_) {
-                  widget.onPressed?.call();
-                  return null;
-                },
-              ),
-            },
-            child: MouseRegion(
-              cursor: enabled
-                  ? SystemMouseCursors.click
-                  : SystemMouseCursors.basic,
-              onEnter: enabled ? (_) => setState(() => _hovered = true) : null,
-              onExit: enabled ? (_) => setState(() => _hovered = false) : null,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                excludeFromSemantics: true,
-                onTapDown: enabled ? (_) => _setPressed(true) : null,
-                onTapUp: enabled ? (_) => _setPressed(false) : null,
-                onTapCancel: enabled ? () => _setPressed(false) : null,
-                onTap: widget.onPressed,
-                child: AnimatedOpacity(
-                  opacity: enabled ? 1.0 : 0.42,
-                  duration: reduceMotion
-                      ? Duration.zero
-                      : const Duration(milliseconds: 140),
-                  child: AnimatedScale(
-                    scale: !reduceMotion && _pressed ? 0.96 : 1.0,
-                    duration: reduceMotion
-                        ? Duration.zero
-                        : const Duration(milliseconds: 120),
-                    curve: Curves.easeOutCubic,
-                    child: AnimatedContainer(
-                      duration: reduceMotion || _pressed
-                          ? Duration.zero
-                          : const Duration(milliseconds: 140),
-                      curve: Curves.easeOutCubic,
-                      constraints: BoxConstraints(
-                        minHeight: widget.compact ? 34 : 38,
-                      ),
-                      padding: EdgeInsets.symmetric(
-                        horizontal: widget.compact ? 18 : 20,
-                        vertical: widget.compact ? 6 : 8,
-                      ),
-                      decoration: ShapeDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [top, bottom],
+      child: BahaInteractiveRegion(
+        onTap: widget.onPressed,
+        excludeGestureSemantics: true,
+        builder: (context, pressed, hovered, focused) {
+          final showFocusRing =
+              enabled &&
+              focused &&
+              _highlightMode == FocusHighlightMode.traditional;
+          final top = pressed
+              ? const Color(0xFF2893FF)
+              : hovered
+              ? const Color(0xFF2491FF)
+              : const Color(0xFF1B8BFF);
+          final bottom = pressed
+              ? const Color(0xFF0A7AFF)
+              : hovered
+              ? const Color(0xFF0578FA)
+              : const Color(0xFF0072F2);
+          final capsule = StadiumBorder(
+            side: BorderSide(
+              color: showFocusRing
+                  ? CupertinoColors.white
+                  : const Color(0x47FFFFFF),
+              width: showFocusRing ? 1.5 : 0.75,
+            ),
+          );
+          return AnimatedOpacity(
+            opacity: enabled ? 1.0 : 0.42,
+            duration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 140),
+            child: AnimatedScale(
+              scale: !reduceMotion && pressed ? 0.96 : 1.0,
+              duration: reduceMotion
+                  ? Duration.zero
+                  : const Duration(milliseconds: 120),
+              curve: Curves.easeOutCubic,
+              child: AnimatedContainer(
+                duration: reduceMotion || pressed
+                    ? Duration.zero
+                    : const Duration(milliseconds: 140),
+                curve: Curves.easeOutCubic,
+                constraints: BoxConstraints(
+                  minHeight: widget.compact ? 34 : 38,
+                ),
+                padding: EdgeInsets.symmetric(
+                  horizontal: widget.compact ? 18 : 20,
+                  vertical: widget.compact ? 6 : 8,
+                ),
+                decoration: ShapeDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [top, bottom],
+                  ),
+                  shape: capsule,
+                  shadows: enabled
+                      ? const [
+                          BoxShadow(
+                            color: _shadowBlue,
+                            blurRadius: 16,
+                            offset: Offset(0, 5),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Icon(
+                      CupertinoIcons.play_fill,
+                      color: CupertinoColors.white,
+                      size: widget.compact ? 11.5 : 12,
+                    ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Text(
+                        widget.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: CupertinoColors.white,
+                          fontSize: widget.compact ? 13 : 13.5,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: -0.15,
+                          height: 1.2,
+                          decoration: TextDecoration.none,
                         ),
-                        shape: capsule,
-                        shadows: enabled
-                            ? const [
-                                BoxShadow(
-                                  color: _shadowBlue,
-                                  blurRadius: 16,
-                                  offset: Offset(0, 5),
-                                ),
-                              ]
-                            : null,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          Icon(
-                            CupertinoIcons.play_fill,
-                            color: Colors.white,
-                            size: widget.compact ? 11.5 : 12,
-                          ),
-                          const SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              widget.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: widget.compact ? 13 : 13.5,
-                                fontWeight: FontWeight.w600,
-                                letterSpacing: -0.15,
-                                height: 1.2,
-                                decoration: TextDecoration.none,
-                              ),
-                            ),
-                          ),
-                        ],
                       ),
                     ),
-                  ),
+                  ],
                 ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }

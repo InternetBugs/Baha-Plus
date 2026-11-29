@@ -86,13 +86,7 @@ class SynopsisPage extends StatelessWidget {
       appBar: GlassAppBar(
         title: Text(store.t('synopsis'), style: const TextStyle(fontSize: 17)),
         padding: layout.appBarPadding(hPad),
-        actions: [
-          GlassIconButton(
-            semanticLabel: store.t('close'),
-            icon: const Icon(CupertinoIcons.xmark),
-            onPressed: () => Navigator.pop(context),
-          ),
-        ],
+        actions: [glassCloseButton(context, store)],
       ),
       body: SingleChildScrollView(
         physics: const BouncingScrollPhysics(

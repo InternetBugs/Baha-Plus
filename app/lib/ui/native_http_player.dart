@@ -14,7 +14,10 @@ import 'native_http_consent.dart';
 import 'native_video_surface.dart';
 import 'player_page.dart';
 
-export 'native_http_consent.dart';
+final _darkOverlayGlass = mediaGlass.copyWith(
+  backerColor: const Color(0x66000000),
+  saturation: 1.0,
+);
 
 class NativeHttpPlayer extends StatelessWidget {
   const NativeHttpPlayer({required this.store, this.environment, super.key});
@@ -228,10 +231,6 @@ class _NativeHttpVideoSurfaceHostState
       settings: widget.pictureInPicture
           ? _settings.copyWith(enabled: false)
           : _settings,
-      errorLabel: widget.store.t('playerPlaybackError'),
-      retryLabel: widget.store.t('retry'),
-      onRetry: widget.store.retryPlayback,
-      suppressErrors: true,
     );
   }
 }
@@ -248,6 +247,26 @@ class _NativeHttpSessionOverlays extends StatelessWidget {
   final NativeHttpPlayback session;
   final bool playerFullscreen;
   final bool applicationActive;
+
+  Widget _adSkipPositioned(BuildContext context, NativeHttpPlayback session) {
+    final safe = playerFullscreen
+        ? MediaQuery.paddingOf(context)
+        : EdgeInsets.zero;
+    return Positioned(
+      bottom: playerFullscreen ? math.max(16.0, safe.bottom + 12.0) : 12.0,
+      right: playerFullscreen ? math.max(16.0, safe.right + 12.0) : 12.0,
+      child: AdSkipCapsule(
+        key: const ValueKey('http-skip-ad'),
+        canSkip: session.canSkipAd,
+        label: session.canSkipAd
+            ? store.t('httpSkipAd')
+            : store
+                  .t('httpAdCountdown')
+                  .replaceAll('{seconds}', '${session.adSecondsRemaining}'),
+        onSkip: session.canSkipAd ? () => unawaited(session.skipAd()) : null,
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
@@ -271,35 +290,7 @@ class _NativeHttpSessionOverlays extends StatelessWidget {
                   ? () => unawaited(session.consent())
                   : null,
             ),
-          if (showAdSkip)
-            Builder(
-              builder: (context) {
-                final safe = MediaQuery.paddingOf(context);
-                return Positioned(
-                  bottom: playerFullscreen
-                      ? math.max(16.0, safe.bottom + 12.0)
-                      : 12.0,
-                  right: playerFullscreen
-                      ? math.max(16.0, safe.right + 12.0)
-                      : 12.0,
-                  child: AdSkipCapsule(
-                    key: const ValueKey('http-skip-ad'),
-                    canSkip: session.canSkipAd,
-                    label: session.canSkipAd
-                        ? store.t('httpSkipAd')
-                        : store
-                              .t('httpAdCountdown')
-                              .replaceAll(
-                                '{seconds}',
-                                '${session.adSecondsRemaining}',
-                              ),
-                    onSkip: session.canSkipAd
-                        ? () => unawaited(session.skipAd())
-                        : null,
-                  ),
-                );
-              },
-            ),
+          if (showAdSkip) _adSkipPositioned(context, session),
           if (showFailure)
             Center(
               child: SingleChildScrollView(
@@ -325,10 +316,7 @@ class _NativeHttpSessionOverlays extends StatelessWidget {
                       key: const ValueKey('http-playback-retry'),
                       useOwnLayer: true,
                       platformViewBackdrop: true,
-                      settings: mediaGlass.copyWith(
-                        backerColor: const Color(0x66000000),
-                        saturation: 1.0,
-                      ),
+                      settings: _darkOverlayGlass,
                       foregroundColor: Colors.white,
                       label: store.t('retry'),
                       onTap: store.retryPlayback,
@@ -362,10 +350,7 @@ class AdSkipCapsule extends StatefulWidget {
 class _AdSkipCapsuleState extends State<AdSkipCapsule> {
   bool _pressed = false;
 
-  static final _countdownGlass = mediaGlass.copyWith(
-    backerColor: const Color(0x66000000),
-    saturation: 1.0,
-  );
+  static final _countdownGlass = _darkOverlayGlass;
   static final _actionGlass = LiquidGlassSettings.ios27Dark.copyWith(
     glassColor: const Color(0x3DFFFFFF),
     backerColor: const Color(0x78101014),

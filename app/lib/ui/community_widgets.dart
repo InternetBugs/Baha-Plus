@@ -8,15 +8,7 @@ import 'chrome.dart';
 import 'glass_settings_menu.dart';
 
 const collapsedCommentLines = 3;
-final _numericEpisodeRe = RegExp(r'^\d+(?:\.\d+)?$');
 final _thousandsRe = RegExp(r'(?<!^)(?=(\d{3})+$)');
-
-/// Shared numeric episode label formatter used across watch history and
-/// community boards.
-String formatEpisodeNumberLabel(AppStore store, String rawLabel) =>
-    _numericEpisodeRe.hasMatch(rawLabel)
-    ? store.t('episodeNumber').replaceAll('{n}', rawLabel)
-    : rawLabel;
 
 ShapeDecoration communityCardDecoration(
   BuildContext context, {
@@ -43,7 +35,7 @@ String communityError(AppStore store, Object? error) {
   });
 }
 
-String boardEpisodeLabel(
+String _boardEpisodeLabel(
   AppStore store,
   String videoId,
   List<Episode> episodes, {
@@ -78,7 +70,7 @@ class BoardEpisodePicker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final currentLabel = boardEpisodeLabel(
+    final currentLabel = _boardEpisodeLabel(
       store,
       videoId,
       episodes,
@@ -160,18 +152,20 @@ class CommunityEmpty extends StatelessWidget {
 }
 
 class RatingSummaryCard extends StatelessWidget {
-  const RatingSummaryCard({required this.rating, this.store, super.key});
+  const RatingSummaryCard({
+    required this.rating,
+    required this.store,
+    super.key,
+  });
   final RatingSummary rating;
-  final AppStore? store;
+  final AppStore store;
 
   @override
   Widget build(BuildContext context) {
     final formattedCount = _formatCount(rating.count);
-    final countSuffix =
-        store?.t(rating.count == 1 ? 'ratingSingular' : 'ratingPlural') ??
-        (Localizations.maybeLocaleOf(context)?.scriptCode == 'Hans'
-            ? '人评分'
-            : '人評分');
+    final countSuffix = store.t(
+      rating.count == 1 ? 'ratingSingular' : 'ratingPlural',
+    );
     final countLabel = '$formattedCount$countSuffix';
     return Semantics(
       container: true,

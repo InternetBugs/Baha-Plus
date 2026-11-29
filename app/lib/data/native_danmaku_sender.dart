@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -142,14 +141,14 @@ class NativeDanmakuSender {
       }
       // Do not recheck navigation after acknowledgement or turn a successful
       // write into a failure the user might retry. The store gates display.
-      return NativeDanmaku.fromJson({
-        'id': '$id',
-        'text': text.trim(),
-        'time': time / 10,
-        'color': color,
-        'mode': ['rolling', 'top', 'bottom'][position],
-        'size': [16, 24, 28][size],
-      });
+      return NativeDanmaku(
+        id: '$id',
+        text: text.trim(),
+        time: time / 10,
+        color: NativeDanmaku.parseColor(color),
+        mode: const ['rolling', 'top', 'bottom'][position],
+        size: const [16.0, 24.0, 28.0][size],
+      );
     } on CommunityException {
       rethrow;
     } on FormatException {
@@ -200,20 +199,16 @@ class NativeDanmakuSender {
             response.statusCode == 401 ? 'login' : 'unavailable',
           );
         }
-        final bytes = BytesBuilder(copy: false);
-        if ((response.contentLength ?? 0) > 1000000) {
-          await cancelResponse(response);
-          throw const CommunityException('format');
-        }
-        await for (final chunk in response.stream) {
-          if (_disposed) throw const CommunityException('unavailable');
-          if (bytes.length + chunk.length > 1000000) {
-            throw const CommunityException('format');
-          }
-          bytes.add(chunk);
-        }
-        final text = utf8.decode(bytes.takeBytes());
-        if (text.contains('challenge-platform') || text.contains('cf-chl-')) {
+        final text = utf8.decode(
+          await readBoundedBytes(
+            response,
+            maxBytes: 1000000,
+            onTooLarge: () => const CommunityException('format'),
+            isAborted: () => _disposed,
+            onAborted: () => const CommunityException('unavailable'),
+          ),
+        );
+        if (containsCloudflareChallenge(text)) {
           throw const CommunityException('unavailable');
         }
         responseCookies = response.headers['set-cookie'];

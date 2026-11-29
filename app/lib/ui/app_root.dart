@@ -10,6 +10,7 @@ import 'catalog_pages.dart';
 import 'chrome.dart';
 import 'collection_page.dart';
 import 'detail_page.dart';
+import 'home_content.dart';
 import 'layout.dart';
 import 'native_http_player.dart';
 import 'notifications_page.dart';
@@ -333,7 +334,6 @@ class _AppRootState extends State<AppRoot>
     store.setPortalHostActive(widget.mountPortal);
     if (oldWidget.store != store) {
       oldWidget.store.setPortalHostActive(false);
-      store.setPortalHostActive(widget.mountPortal);
       oldWidget.store.updates.cancelCheck();
       _playbackEnvironment.pictureInPicture.removeListener(
         _syncPlaybackActivity,
@@ -391,11 +391,7 @@ class _AppRootState extends State<AppRoot>
       context: context,
       fullSize: .94,
       topBorderRadius: 36,
-      expandedColor: const Color(0xfff2f2f7),
-      expandedDarkColor: const Color(0xff111113),
       tabletMaxWidth: 580,
-      tabletMaxHeightFraction: .86,
-      tabletMaxHeight: 760,
       builder: (_) => AccountPage(
         store: store,
         onNotifications: _notifications,
@@ -535,6 +531,45 @@ class _AppRootState extends State<AppRoot>
     },
   );
 
+  static const _tabs = [
+    (key: 'explore', icon: CupertinoIcons.square_stack_fill),
+    (key: 'schedule', icon: CupertinoIcons.calendar),
+    (key: 'library', icon: CupertinoIcons.rectangle_stack_fill),
+    (key: 'watchHistory', icon: CupertinoIcons.clock),
+    (key: 'search', icon: CupertinoIcons.search),
+  ];
+
+  Widget _buildTabSearchBar() => store.tab == 2
+      ? Semantics(
+          identifier: 'library-filter-query',
+          child: GlassSearchBar(
+            key: const ValueKey('library-filter-bar'),
+            surfaceStyle: GlassSurfaceStyle.solid,
+            controller: _librarySearch,
+            placeholder: store.t('libraryFilterPlaceholder'),
+            clearButtonSemanticLabel: store.t('clearSearch'),
+            height: 48,
+            onChanged: (value) => store.libraryQuery = value,
+            onSubmitted: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+          ),
+        )
+      : Semantics(
+          identifier: 'search-query',
+          child: GlassSearchBar(
+            key: const ValueKey('global-search-bar'),
+            surfaceStyle: GlassSurfaceStyle.solid,
+            controller: _search,
+            placeholder: store.t('searchPlaceholder'),
+            clearButtonSemanticLabel: store.t('clearSearch'),
+            height: 48,
+            onChanged: (value) => store.query = value,
+            onSubmitted: (_) {
+              FocusManager.instance.primaryFocus?.unfocus();
+              store.search();
+            },
+          ),
+        );
+
   Widget _native(BuildContext context) {
     final layout = AppLayout.of(context);
     final useRail = layout.useNavigationRail;
@@ -543,41 +578,10 @@ class _AppRootState extends State<AppRoot>
       maxWidth: 1280,
       leadingReserved: railWidth,
     );
-    final keys = ['explore', 'schedule', 'library', 'watchHistory', 'search'];
-    final title = store.t(keys[store.tab]);
+    final title = store.t(_tabs[store.tab].key);
     final controller = _titles[store.tab];
     final safe = MediaQuery.paddingOf(context);
     final bottomSpace = safe.bottom + (useRail ? 36 : 110);
-    final searchField = store.tab == 2
-        ? Semantics(
-            identifier: 'library-filter-query',
-            child: GlassSearchBar(
-              key: const ValueKey('library-filter-bar'),
-              surfaceStyle: GlassSurfaceStyle.solid,
-              controller: _librarySearch,
-              placeholder: store.t('libraryFilterPlaceholder'),
-              clearButtonSemanticLabel: store.t('clearSearch'),
-              height: 48,
-              onChanged: (value) => store.libraryQuery = value,
-              onSubmitted: (_) => FocusManager.instance.primaryFocus?.unfocus(),
-            ),
-          )
-        : Semantics(
-            identifier: 'search-query',
-            child: GlassSearchBar(
-              key: const ValueKey('global-search-bar'),
-              surfaceStyle: GlassSurfaceStyle.solid,
-              controller: _search,
-              placeholder: store.t('searchPlaceholder'),
-              clearButtonSemanticLabel: store.t('clearSearch'),
-              height: 48,
-              onChanged: (value) => store.query = value,
-              onSubmitted: (_) {
-                FocusManager.instance.primaryFocus?.unfocus();
-                store.search();
-              },
-            ),
-          );
     final body = CustomScrollView(
       key: PageStorageKey('catalog-tab-${store.tab}'),
       controller: controller.scrollController,
@@ -626,10 +630,10 @@ class _AppRootState extends State<AppRoot>
                       alignment: AlignmentDirectional.centerStart,
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 560),
-                        child: searchField,
+                        child: _buildTabSearchBar(),
                       ),
                     )
-                  : searchField,
+                  : _buildTabSearchBar(),
             ),
           ),
         if (store.tab == 0)
@@ -647,29 +651,26 @@ class _AppRootState extends State<AppRoot>
         else
           SliverPadding(
             padding: EdgeInsets.fromLTRB(hPad.left, 0, hPad.right, bottomSpace),
-            sliver: store.tab == 3
-                ? HistoryContent(store: store, openDetail: _detail)
-                : store.tab == 2
-                ? ListenableBuilder(
-                    listenable: store.libraryFilterNotifier,
-                    builder: (context, _) => LibraryContent(
-                      store: store,
-                      openDetail: _detail,
-                      connectAccount: store.connectAccount,
-                    ),
-                  )
-                : store.tab == 4
-                ? ListenableBuilder(
-                    listenable: store.searchNotifier,
-                    builder: (context, _) =>
-                        SearchContent(store: store, openDetail: _detail),
-                  )
-                : SliverToBoxAdapter(
-                    child: switch (store.tab) {
-                      1 => ScheduleContent(store: store, openDetail: _detail),
-                      _ => const SizedBox.shrink(),
-                    },
-                  ),
+            sliver: switch (store.tab) {
+              1 => SliverToBoxAdapter(
+                child: ScheduleContent(store: store, openDetail: _detail),
+              ),
+              2 => ListenableBuilder(
+                listenable: store.libraryFilterNotifier,
+                builder: (context, _) => LibraryContent(
+                  store: store,
+                  openDetail: _detail,
+                  connectAccount: store.connectAccount,
+                ),
+              ),
+              3 => HistoryContent(store: store, openDetail: _detail),
+              4 => ListenableBuilder(
+                listenable: store.searchNotifier,
+                builder: (context, _) =>
+                    SearchContent(store: store, openDetail: _detail),
+              ),
+              _ => const SliverToBoxAdapter(child: SizedBox.shrink()),
+            },
           ),
       ],
     );
@@ -733,26 +734,11 @@ class _AppRootState extends State<AppRoot>
                     selectedColor: brandBlue,
                     indicatorColor: barIndicator,
                     destinations: [
-                      GlassNavigationRailDestination(
-                        icon: CupertinoIcons.square_stack_fill,
-                        label: store.t('explore'),
-                      ),
-                      GlassNavigationRailDestination(
-                        icon: CupertinoIcons.calendar,
-                        label: store.t('schedule'),
-                      ),
-                      GlassNavigationRailDestination(
-                        icon: CupertinoIcons.rectangle_stack_fill,
-                        label: store.t('library'),
-                      ),
-                      GlassNavigationRailDestination(
-                        icon: CupertinoIcons.clock,
-                        label: store.t('watchHistory'),
-                      ),
-                      GlassNavigationRailDestination(
-                        icon: CupertinoIcons.search,
-                        label: store.t('search'),
-                      ),
+                      for (final tab in _tabs)
+                        GlassNavigationRailDestination(
+                          icon: tab.icon,
+                          label: store.t(tab.key),
+                        ),
                     ],
                   ),
                 ),
@@ -802,22 +788,8 @@ class _AppRootState extends State<AppRoot>
                 },
               ),
               tabs: [
-                GlassTab(
-                  icon: const Icon(CupertinoIcons.square_stack_fill),
-                  label: store.t('explore'),
-                ),
-                GlassTab(
-                  icon: const Icon(CupertinoIcons.calendar),
-                  label: store.t('schedule'),
-                ),
-                GlassTab(
-                  icon: const Icon(CupertinoIcons.rectangle_stack_fill),
-                  label: store.t('library'),
-                ),
-                GlassTab(
-                  icon: const Icon(CupertinoIcons.clock),
-                  label: store.t('watchHistory'),
-                ),
+                for (final tab in _tabs.take(4))
+                  GlassTab(icon: Icon(tab.icon), label: store.t(tab.key)),
               ],
             ),
       body: useRail

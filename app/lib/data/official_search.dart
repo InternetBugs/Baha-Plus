@@ -132,13 +132,9 @@ class OfficialAnimeSearch implements AnimeSearch {
       final video = '${item['videoSn']}';
       final title = (item['title'] as String).trim();
       final cover = item['cover'] as String;
-      final uri = Uri.tryParse(cover);
       if (!OfficialSite.validId(id) ||
           title.isEmpty ||
-          !OfficialSite.validImage(cover) ||
-          uri == null ||
-          uri.userInfo.isNotEmpty ||
-          uri.port != 443) {
+          !OfficialSite.validImage(cover)) {
         throw const FormatException('Invalid official search result');
       }
       final episodes = item['totalEpisode'];

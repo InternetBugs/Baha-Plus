@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -12,8 +11,8 @@ import 'official_user_agent.dart';
 
 /// Anonymous, read-only App catalog and video metadata.
 ///
-/// Playback authorization, account data, advertisements and watch progress
-/// continue to belong to the existing official browser session.
+/// Account writes and playback authorization are handled by separate
+/// authenticated HTTP clients, without cookies or account flags here.
 class OfficialAppApi {
   OfficialAppApi({
     http.Client? client,
@@ -337,18 +336,12 @@ class OfficialAppApi {
       await cancelResponse(response);
       throw const OfficialAppApiException('not-json');
     }
-    if ((response.contentLength ?? 0) > maxResponseBytes) {
-      await cancelResponse(response);
-      throw const OfficialAppApiException('response-too-large');
-    }
-    final bytes = BytesBuilder(copy: false);
-    await for (final chunk in response.stream) {
-      if (bytes.length + chunk.length > maxResponseBytes) {
-        throw const OfficialAppApiException('response-too-large');
-      }
-      bytes.add(chunk);
-    }
-    final body = jsonDecode(utf8.decode(bytes.takeBytes()));
+    final data = await readBoundedBytes(
+      response,
+      maxBytes: maxResponseBytes,
+      onTooLarge: () => const OfficialAppApiException('response-too-large'),
+    );
+    final body = jsonDecode(utf8.decode(data));
     if (body is! Json) {
       throw const OfficialAppApiException('invalid-response');
     }
@@ -570,11 +563,7 @@ class OfficialAppMetadata {
     ]);
   }
 
-  static AnimeDetail detail(
-    Json anime,
-    OfficialAppVideo video, {
-    RatingSummary? rating,
-  }) {
+  static AnimeDetail detail(Json anime, OfficialAppVideo video) {
     if (OfficialAppVideo._id(anime['animeSn']) != video.animeId) {
       throw const FormatException('Unexpected series');
     }
@@ -629,7 +618,7 @@ class OfficialAppMetadata {
         throw const FormatException('Invalid score');
       }
       // Keep the available score when full review statistics are unavailable.
-      if (rating == null) add('評分', '$score / 5');
+      add('評分', '$score / 5');
     }
     final content = OfficialAppVideo._text(anime['content'], 200000);
     final rawFanId = '${anime['fanId']}';
@@ -647,7 +636,6 @@ class OfficialAppMetadata {
         'metadata': metadata,
       },
       fanId: fanId,
-      rating: rating,
     );
   }
 
@@ -659,11 +647,7 @@ class OfficialAppMetadata {
 
   static String _image(dynamic value) {
     final text = OfficialAppVideo._text(value, 4096, required: true);
-    final uri = Uri.tryParse(text);
-    if (!OfficialSite.validImage(text) ||
-        uri == null ||
-        uri.userInfo.isNotEmpty ||
-        uri.port != 443) {
+    if (!OfficialSite.validImage(text)) {
       throw const FormatException('Invalid public artwork');
     }
     return text;

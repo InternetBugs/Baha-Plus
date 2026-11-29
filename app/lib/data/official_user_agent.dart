@@ -40,8 +40,6 @@ abstract final class OfficialUserAgent {
   /// Reads the installed engine once. Failure keeps [fallback] rather than
   /// letting a partial agent split the identity across requests. Hosts with
   /// no mobile WebView (the Windows debug build) never attempt it.
-  static Future<void> resolve() => ensureResolved();
-
   static Future<void> ensureResolved() => _resolution ??= _resolve();
 
   static Future<void> _resolve() async {

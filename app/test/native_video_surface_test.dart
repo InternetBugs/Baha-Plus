@@ -85,9 +85,6 @@ Widget surface(
     playback: playback,
     danmaku: items,
     settings: settings,
-    errorLabel: 'error',
-    retryLabel: 'retry',
-    onRetry: () {},
   ),
 );
 

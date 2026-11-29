@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
-import 'dart:typed_data';
 import 'dart:ui' show Color;
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
@@ -12,6 +11,7 @@ import 'package:http/http.dart' as http;
 
 import '../core/models.dart';
 import '../core/native_danmaku.dart';
+import 'http_pool.dart';
 import 'native_playback.dart';
 import 'official_cookie_rotation.dart';
 import 'official_user_agent.dart';
@@ -62,7 +62,6 @@ class NativeHttpCookieJar {
       <String, ({Cookie cookie, bool hostOnly, DateTime? until})>{};
   static final _cookieSplitPattern = RegExp(r',(?=\s*[^;,\s=]+=)');
   static final _leadingDotPattern = RegExp(r'^\.');
-  static final _invalidCookieValuePattern = RegExp(r'[\x00-\x20\x7f";,\\]');
 
   bool _trusted(Uri uri) =>
       uri.scheme == 'https' &&
@@ -83,7 +82,9 @@ class NativeHttpCookieJar {
             .replaceFirst(_leadingDotPattern, '')
             .toLowerCase();
         if (domain != uri.host && domain != 'gamer.com.tw') continue;
-        if (cookie.value.contains(_invalidCookieValuePattern)) continue;
+        if (cookie.value.contains(OfficialCookieRotation.invalidCookieValue)) {
+          continue;
+        }
         cookie.domain = domain;
         final path = cookie.path;
         if (path == null || !path.startsWith('/')) {
@@ -191,21 +192,6 @@ class NativeHttpCookieJar {
   void clear() => _cookies.clear();
 }
 
-class _NativeHttpPool {
-  _NativeHttpPool(this.client);
-  final http.Client client;
-  int inFlight = 0;
-  bool retired = false;
-  bool closed = false;
-
-  void closeIfUnused() {
-    if (!closed && retired && inFlight == 0) {
-      closed = true;
-      client.close();
-    }
-  }
-}
-
 /// Official web HTTP playback protocol. Each episode owns its own cookies,
 /// ads and device ID, optionally seeded from the device's native login store.
 class NativeHttpApi {
@@ -218,16 +204,13 @@ class NativeHttpApi {
     Future<NativeHttpCookieJar> Function()? cookieLoader,
     String? userAgent,
     String? mediaUserAgent,
-  }) : _ownsClient = client == null,
-       _clientFactory = clientFactory ?? http.Client.new,
-       _pool = _NativeHttpPool(
-         client ?? (clientFactory?.call() ?? http.Client()),
+  }) : _pool = RetryingHttpClientPool(
+         client: client,
+         clientFactory: clientFactory,
        ),
        _cookieLoader = cookieLoader,
        userAgent = userAgent ?? OfficialUserAgent.value,
-       mediaUserAgent = mediaUserAgent ?? OfficialUserAgent.media {
-    _pools.add(_pool);
-  }
+       mediaUserAgent = mediaUserAgent ?? OfficialUserAgent.media;
 
   /// Snapshotted so one session never mixes two agents.
   final String userAgent;
@@ -236,8 +219,6 @@ class NativeHttpApi {
   /// their Cloudflare clearance belongs to that agent; the CDN has always been
   /// addressed with the desktop presentation.
   final String mediaUserAgent;
-  final bool _ownsClient;
-  final http.Client Function() _clientFactory;
   final Duration timeout;
   final Duration retryDelay;
   final void Function(String stage, int? code)? onEvent;
@@ -247,12 +228,10 @@ class NativeHttpApi {
     Uri.https('ani.gamer.com.tw', '/ajax/elapse.php'),
     Uri.https('api.gamer.com.tw', '/anime/v1/video.php'),
   ]);
-  _NativeHttpPool _pool;
-  final _pools = <_NativeHttpPool>{};
+  final RetryingHttpClientPool _pool;
   NativeHttpCookieJar _cookies = NativeHttpCookieJar();
   String? _deviceCookieFingerprint;
   bool get usesDeviceSession => _cookieLoader != null;
-  final _requests = <Completer<void>>{};
   bool _disposed = false, _consented = false, _adStarted = false;
   bool _adEnded = false;
   String _device = '', _video = '';
@@ -263,7 +242,7 @@ class NativeHttpApi {
     r'function\s*\([^)]*\)\s*\{.*?var\s+adlist\s*=\s*(\[\[.*?]]);',
     dotAll: true,
   );
-  static final _adIdPattern = RegExp(r'^[0-9]{1,20}$');
+  static final _numericIdPattern = RegExp(r'^[0-9]{1,20}$');
   static final _adCacheAge = Stopwatch();
   static List<NativeHttpAd>? _adCache;
   static final _resolutionPattern = RegExp(r'RESOLUTION=\d+x(\d+)');
@@ -301,7 +280,6 @@ class NativeHttpApi {
     _device = _deviceId(
       (await _json('device', _web('/ajax/getdeviceid.php')))['deviceid'],
     );
-    final random = Random.secure();
     final responses = await Future.wait([
       _json('metadata', _api('/anime/v1/video.php', {'videoSn': _video})),
       _json(
@@ -310,10 +288,7 @@ class NativeHttpApi {
           'adID': 'undefined',
           'sn': _video,
           'device': _device,
-          'hash': List.generate(
-            6,
-            (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-          ).join(),
+          'hash': OfficialSite.randomHexToken(6),
         }),
       ),
     ]);
@@ -328,7 +303,7 @@ class NativeHttpApi {
     NativeHttpAd? ad;
     if (policy['time'] != 1) {
       final ads = await _ads();
-      ad = ads[random.nextInt(ads.length)];
+      ad = ads[Random.secure().nextInt(ads.length)];
     }
     double number(dynamic raw) =>
         raw is num && raw.isFinite && raw >= 0 ? raw.toDouble() : 0;
@@ -453,19 +428,14 @@ class NativeHttpApi {
     if (!duration.isFinite || duration <= 0 || duration > 172800) {
       throw const NativeHttpException('media-duration');
     }
-    return NativePlaybackSource.fromJson(
-      {
-        'master': master.toString(),
-        'variants': [
-          for (final entry in variants.entries)
-            {'height': entry.key, 'url': entry.value.toString()},
-        ],
-        'position': (position ?? preparation.position).clamp(0.0, duration),
-        'duration': duration,
-        'paused': paused,
-        'rate': rate,
-        'muted': muted,
-      },
+    return NativePlaybackSource(
+      master: master,
+      variants: variants,
+      position: (position ?? preparation.position).clamp(0.0, duration),
+      duration: duration,
+      paused: paused,
+      rate: rate,
+      muted: muted,
       seededPlaylists: {master: playlist, mediaUri: media},
     );
   }
@@ -528,7 +498,6 @@ class NativeHttpApi {
   static List<NativeDanmaku> _parseDanmakuResponse(String text) =>
       parseDanmaku(_decodeJson('danmaku', text));
 
-  static final _danmakuIdPattern = RegExp(r'^\d{1,20}$');
   static final _danmakuSpacePattern = RegExp(r'[\s\u00a0]+');
   static final _danmakuColorPattern = RegExp(r'^#[0-9a-fA-F]{6}$');
   static final _danmakuEntityPattern = RegExp(
@@ -602,7 +571,7 @@ class NativeHttpApi {
         continue;
       }
       final idText = '$id';
-      if (!_danmakuIdPattern.hasMatch(idText) || items.containsKey(idText)) {
+      if (!_numericIdPattern.hasMatch(idText) || items.containsKey(idText)) {
         continue;
       }
       final decoded = _decodeDanmakuText(rawText);
@@ -687,8 +656,8 @@ class NativeHttpApi {
     final result = <NativeHttpAd>[];
     for (final row in list) {
       if (row is! List || row.length < 4 || row[3] != 'video') continue;
-      if (_adIdPattern.hasMatch('${row[0]}') &&
-          _adIdPattern.hasMatch('${row[2]}')) {
+      if (_numericIdPattern.hasMatch('${row[0]}') &&
+          _numericIdPattern.hasMatch('${row[2]}')) {
         result.add(NativeHttpAd('${row[0]}', '${row[2]}'));
       }
     }
@@ -800,11 +769,9 @@ class NativeHttpApi {
     }
   }
 
-  static bool _isRetryable(
-    NativeHttpException error,
-    String stage,
-    int attempt,
-  ) {
+  static bool _isRetryable(Object error, String stage, int attempt) {
+    if (error is TimeoutException) return attempt < 1;
+    if (error is! NativeHttpException) return false;
     if (error.stage == '$stage-transport') return attempt < 2;
     if (error.stage == '$stage-timeout') return attempt < 1;
     final code = error.code;
@@ -816,61 +783,10 @@ class NativeHttpApi {
     return false;
   }
 
-  void _rotateClient() {
-    if (!_ownsClient || _disposed) return;
-    final previous = _pool;
-    previous.retired = true;
-    previous.closeIfUnused();
-    if (previous.closed) _pools.remove(previous);
-    _pool = _NativeHttpPool(_clientFactory());
-    _pools.add(_pool);
-  }
-
-  Future<void> _waitRetry(Duration delay) async {
-    final wake = Completer<void>();
-    _requests.add(wake);
-    final timer = Timer(delay, () {
-      if (!wake.isCompleted) wake.complete();
-    });
-    try {
-      await wake.future;
-    } finally {
-      timer.cancel();
-      _requests.remove(wake);
-    }
-  }
-
   Future<String> _text(
     String stage,
     Uri uri, {
     bool sessionAlreadyChecked = false,
-  }) async {
-    for (var attempt = 0; ; attempt++) {
-      try {
-        return await _textOnce(
-          stage,
-          uri,
-          persistentConnection: attempt == 0,
-          sessionAlreadyChecked: sessionAlreadyChecked && attempt == 0,
-        );
-      } on NativeHttpException catch (error) {
-        if (_disposed || !_isRetryable(error, stage, attempt)) rethrow;
-        _rotateClient();
-        final base = retryDelay <= timeout ? retryDelay : timeout;
-        final delay = base * (attempt == 0 ? 1 : 2);
-        if (delay > Duration.zero) {
-          await _waitRetry(delay);
-          if (_disposed) throw const NativeHttpException('disposed');
-        }
-      }
-    }
-  }
-
-  Future<String> _textOnce(
-    String stage,
-    Uri uri, {
-    required bool persistentConnection,
-    required bool sessionAlreadyChecked,
   }) async {
     if (_disposed) throw const NativeHttpException('disposed');
     final official = const [
@@ -885,104 +801,90 @@ class NativeHttpApi {
         uri.hasFragment) {
       throw const NativeHttpException('request-origin');
     }
-    final abort = Completer<void>();
-    _requests.add(abort);
-    final pool = _pool;
-    pool.inFlight++;
-    String? responseCookies;
-    var sentHeader = '';
     try {
-      final text = await (() async {
-        if (!sessionAlreadyChecked &&
-            (uri.host == 'ani.gamer.com.tw' ||
-                uri.host == 'api.gamer.com.tw')) {
-          await _checkDeviceSession();
-        }
-        if (_disposed) throw const NativeHttpException('disposed');
-        final request =
-            http.AbortableRequest('GET', uri, abortTrigger: abort.future)
-              ..followRedirects = false
-              ..persistentConnection = persistentConnection;
-        sentHeader = _cookies.header(uri);
-        request.headers.addAll({
-          'User-Agent': uri.host == 'bahamut.akamaized.net'
-              ? mediaUserAgent
-              : userAgent,
-          'Origin': 'https://ani.gamer.com.tw',
-          'Referer': _web('/animeVideo.php', {'sn': _video}).toString(),
-          'Accept': '*/*',
-          if (sentHeader.isNotEmpty) 'Cookie': sentHeader,
-        });
-        final response = await pool.client.send(request);
-        void discard() {
-          unawaited(
-            response.stream.listen((_) {}, onError: (Object _) {}).cancel(),
-          );
-        }
-
-        onEvent?.call(stage, response.statusCode);
-        if (response.statusCode < 200 || response.statusCode >= 300) {
-          discard();
-          throw NativeHttpException(stage, response.statusCode);
-        }
-        if ((response.contentLength ?? 0) > 2000000) {
-          discard();
-          throw const NativeHttpException('response-size');
-        }
-        final bytes = BytesBuilder(copy: false);
-        await for (final chunk in response.stream) {
-          if (_disposed) throw const NativeHttpException('disposed');
-          if (bytes.length + chunk.length > 2000000) {
-            throw const NativeHttpException('response-size');
+      final (body, responseCookies, sentHeader) = await _pool.run(
+        (client, abort, attempt) async {
+          try {
+            if (!(sessionAlreadyChecked && attempt == 0) &&
+                (uri.host == 'ani.gamer.com.tw' ||
+                    uri.host == 'api.gamer.com.tw')) {
+              await _checkDeviceSession();
+            }
+            if (_disposed) throw const NativeHttpException('disposed');
+            final request =
+                http.AbortableRequest('GET', uri, abortTrigger: abort)
+                  ..followRedirects = false
+                  ..persistentConnection = attempt == 0;
+            final sent = _cookies.header(uri);
+            request.headers.addAll({
+              'User-Agent': uri.host == 'bahamut.akamaized.net'
+                  ? mediaUserAgent
+                  : userAgent,
+              'Origin': 'https://ani.gamer.com.tw',
+              'Referer': _web('/animeVideo.php', {'sn': _video}).toString(),
+              'Accept': '*/*',
+              if (sent.isNotEmpty) 'Cookie': sent,
+            });
+            final response = await client.send(request);
+            onEvent?.call(stage, response.statusCode);
+            if (response.statusCode < 200 || response.statusCode >= 300) {
+              unawaited(cancelResponse(response));
+              throw NativeHttpException(stage, response.statusCode);
+            }
+            final text = utf8.decode(
+              await readBoundedBytes(
+                response,
+                maxBytes: 2000000,
+                onTooLarge: () => const NativeHttpException('response-size'),
+                isAborted: () => _disposed,
+                onAborted: () => const NativeHttpException('disposed'),
+              ),
+            );
+            if (containsCloudflareChallenge(text)) {
+              throw const NativeHttpException('verification-required');
+            }
+            return (text, response.headers['set-cookie'], sent);
+          } on NativeHttpException {
+            rethrow;
+          } on HttpPoolCancelled {
+            rethrow;
+          } on TimeoutException {
+            rethrow;
+          } catch (_) {
+            throw NativeHttpException(
+              _disposed ? 'disposed' : '$stage-transport',
+            );
           }
-          bytes.add(chunk);
-        }
-        final body = utf8.decode(bytes.takeBytes());
-        if (body.contains('challenge-platform') || body.contains('cf-chl-')) {
-          throw const NativeHttpException('verification-required');
-        }
-        responseCookies = response.headers['set-cookie'];
-        return body;
-      })().timeout(timeout);
+        },
+        timeout: timeout,
+        maxRetries: 2,
+        shouldRotate: (_) => true,
+        retryAfter: (error, attempt) {
+          if (_disposed || !_isRetryable(error, stage, attempt)) return null;
+          final base = retryDelay <= timeout ? retryDelay : timeout;
+          return base * (attempt == 0 ? 1 : 2);
+        },
+      );
       if (responseCookies != null && !_disposed) {
         await _cookies.receiveResponse(
           uri,
-          responseCookies!,
+          responseCookies,
           sentHeader,
           () => !_disposed,
         );
       }
-      return text;
-    } on NativeHttpException {
-      rethrow;
+      return body;
+    } on HttpPoolCancelled {
+      throw const NativeHttpException('disposed');
     } on TimeoutException {
       throw NativeHttpException('$stage-timeout');
-    } catch (_) {
-      throw NativeHttpException(_disposed ? 'disposed' : '$stage-transport');
-    } finally {
-      if (!abort.isCompleted) abort.complete();
-      _requests.remove(abort);
-      pool.inFlight--;
-      if (_ownsClient) {
-        pool.closeIfUnused();
-        if (pool.closed) _pools.remove(pool);
-      }
     }
   }
 
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    for (final abort in _requests.toList()) {
-      if (!abort.isCompleted) abort.complete();
-    }
-    for (final pool in _pools.toList()) {
-      if (!pool.closed) {
-        pool.closed = true;
-        pool.client.close();
-      }
-    }
-    _pools.clear();
+    _pool.dispose();
     _cookies.clear();
     _device = '';
     _deviceCookieFingerprint = null;

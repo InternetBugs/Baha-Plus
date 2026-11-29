@@ -667,9 +667,6 @@ void main() {
             playback: native,
             danmaku: items,
             settings: settings,
-            errorLabel: 'error',
-            retryLabel: 'retry',
-            onRetry: () {},
           ),
         ),
       );

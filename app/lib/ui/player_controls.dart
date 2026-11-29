@@ -227,27 +227,21 @@ class _PlaybackProgressBarState extends State<PlaybackProgressBar> {
   @override
   void didUpdateWidget(covariant PlaybackProgressBar oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.playback != widget.playback) {
-      if (oldWidget.active) oldWidget.playback.removeListener(_onPlayback);
-      _state = widget.playback.value;
-      if (widget.active) widget.playback.addListener(_onPlayback);
-    } else if (oldWidget.active != widget.active) {
-      if (widget.active) {
-        _state = widget.playback.value;
-        widget.playback.addListener(_onPlayback);
-      } else {
-        widget.playback.removeListener(_onPlayback);
-      }
+    if (oldWidget.playback == widget.playback &&
+        oldWidget.scrub == widget.scrub &&
+        oldWidget.active == widget.active) {
+      return;
     }
-    if (oldWidget.scrub != widget.scrub) {
-      if (oldWidget.active) oldWidget.scrub.removeListener(_onScrub);
-      if (widget.active) widget.scrub.addListener(_onScrub);
-    } else if (oldWidget.active != widget.active) {
-      if (widget.active) {
-        widget.scrub.addListener(_onScrub);
-      } else {
-        widget.scrub.removeListener(_onScrub);
-      }
+    if (oldWidget.active) {
+      oldWidget.playback.removeListener(_onPlayback);
+      oldWidget.scrub.removeListener(_onScrub);
+    }
+    if (oldWidget.playback != widget.playback || widget.active) {
+      _state = widget.playback.value;
+    }
+    if (widget.active) {
+      widget.playback.addListener(_onPlayback);
+      widget.scrub.addListener(_onScrub);
     }
   }
 
@@ -326,7 +320,7 @@ class _PlaybackProgressBarState extends State<PlaybackProgressBar> {
   }
 }
 
-enum PlaybackTimeFormat { combined, position, duration }
+enum PlaybackTimeFormat { position, duration }
 
 class PlaybackTimeText extends StatefulWidget {
   const PlaybackTimeText({
@@ -334,7 +328,7 @@ class PlaybackTimeText extends StatefulWidget {
     required this.active,
     required this.scrub,
     required this.style,
-    this.format = PlaybackTimeFormat.combined,
+    required this.format,
     super.key,
   });
 
@@ -352,15 +346,20 @@ class _PlaybackTimeTextState extends State<PlaybackTimeText> {
   late int _positionSeconds;
   late int _durationSeconds;
 
-  void _capture() {
+  ({int pos, int dur}) _readSeconds() {
     final state = widget.playback.value;
     final duration = state.duration;
     final position = (widget.scrub.value ?? state.position).clamp(
       0.0,
       duration,
     );
-    _positionSeconds = position.floor();
-    _durationSeconds = duration.floor();
+    return (pos: position.floor(), dur: duration.floor());
+  }
+
+  void _capture() {
+    final (:pos, :dur) = _readSeconds();
+    _positionSeconds = pos;
+    _durationSeconds = dur;
   }
 
   @override
@@ -376,51 +375,37 @@ class _PlaybackTimeTextState extends State<PlaybackTimeText> {
   @override
   void didUpdateWidget(covariant PlaybackTimeText oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.playback != widget.playback) {
-      if (oldWidget.active) oldWidget.playback.removeListener(_onPlayback);
-      _capture();
-      if (widget.active) widget.playback.addListener(_onPlayback);
-    } else if (oldWidget.active != widget.active) {
-      if (widget.active) {
-        _capture();
-        widget.playback.addListener(_onPlayback);
-      } else {
-        widget.playback.removeListener(_onPlayback);
-      }
+    if (oldWidget.playback == widget.playback &&
+        oldWidget.scrub == widget.scrub &&
+        oldWidget.active == widget.active) {
+      return;
     }
-    if (oldWidget.scrub != widget.scrub) {
-      if (oldWidget.active) oldWidget.scrub.removeListener(_onPlayback);
+    if (oldWidget.active) {
+      oldWidget.playback.removeListener(_onPlayback);
+      oldWidget.scrub.removeListener(_onPlayback);
+    }
+    if (oldWidget.playback != widget.playback ||
+        oldWidget.scrub != widget.scrub ||
+        widget.active) {
       _capture();
-      if (widget.active) widget.scrub.addListener(_onPlayback);
-    } else if (oldWidget.active != widget.active) {
-      if (widget.active) {
-        widget.scrub.addListener(_onPlayback);
-      } else {
-        widget.scrub.removeListener(_onPlayback);
-      }
+    }
+    if (widget.active) {
+      widget.playback.addListener(_onPlayback);
+      widget.scrub.addListener(_onPlayback);
     }
   }
 
   void _onPlayback() {
     if (!mounted || !widget.active) return;
-    final state = widget.playback.value;
-    final duration = state.duration;
-    final position = (widget.scrub.value ?? state.position).clamp(
-      0.0,
-      duration,
-    );
-    final posSec = position.floor();
-    final durSec = duration.floor();
+    final (:pos, :dur) = _readSeconds();
     final changed = switch (widget.format) {
-      PlaybackTimeFormat.combined =>
-        posSec != _positionSeconds || durSec != _durationSeconds,
-      PlaybackTimeFormat.position => posSec != _positionSeconds,
-      PlaybackTimeFormat.duration => durSec != _durationSeconds,
+      PlaybackTimeFormat.position => pos != _positionSeconds,
+      PlaybackTimeFormat.duration => dur != _durationSeconds,
     };
     if (!changed) return;
     setState(() {
-      _positionSeconds = posSec;
-      _durationSeconds = durSec;
+      _positionSeconds = pos;
+      _durationSeconds = dur;
     });
   }
 
@@ -436,8 +421,6 @@ class _PlaybackTimeTextState extends State<PlaybackTimeText> {
   @override
   Widget build(BuildContext context) {
     final text = switch (widget.format) {
-      PlaybackTimeFormat.combined =>
-        '${formatPlaybackSeconds(_positionSeconds)} / ${formatPlaybackSeconds(_durationSeconds)}',
       PlaybackTimeFormat.position => formatPlaybackSeconds(_positionSeconds),
       PlaybackTimeFormat.duration => formatPlaybackSeconds(_durationSeconds),
     };

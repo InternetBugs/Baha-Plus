@@ -12,38 +12,12 @@ class CommentAvatar extends StatelessWidget {
   final double size;
 
   @override
-  Widget build(BuildContext context) {
-    final fallback = Icon(
-      CupertinoIcons.person_crop_circle_fill,
-      color: secondary(context),
-      size: size,
-    );
-    final cacheSize = (size * MediaQuery.devicePixelRatioOf(context))
-        .ceil()
-        .clamp(32, 512);
-    return ClipOval(
-      child: SizedBox(
-        width: size,
-        height: size,
-        child: url == null
-            ? fallback
-            : Image(
-                image: CachedNetworkImageProvider(
-                  url!,
-                  maxWidth: cacheSize,
-                  maxHeight: cacheSize,
-                ),
-                key: ValueKey('comment-avatar-$url'),
-                fit: BoxFit.cover,
-                gaplessPlayback: true,
-                excludeFromSemantics: true,
-                loadingBuilder: (_, child, progress) =>
-                    progress == null ? child : fallback,
-                errorBuilder: (_, error, stack) => fallback,
-              ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => CircularAvatarImage(
+    url: url,
+    size: size,
+    imageKey: url == null ? null : ValueKey('comment-avatar-$url'),
+    maxCacheDimension: 512,
+  );
 }
 
 class CommentAttachment extends StatelessWidget {
@@ -135,11 +109,7 @@ class _AttachmentViewer extends StatelessWidget {
         style: const TextStyle(color: Colors.white, fontSize: 17),
       ),
       actions: [
-        GlassIconButton(
-          semanticLabel: store.t('close'),
-          icon: const Icon(CupertinoIcons.xmark, color: Colors.white),
-          onPressed: () => Navigator.pop(context),
-        ),
+        glassCloseButton(context, store, iconColor: Colors.white),
       ],
     ),
     body: InteractiveViewer(

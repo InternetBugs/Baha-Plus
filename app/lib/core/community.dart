@@ -1,4 +1,3 @@
-import 'dart:convert';
 import 'dart:math' as math;
 import 'models.dart';
 
@@ -44,11 +43,7 @@ String _id(dynamic value) {
 
 String? _image(dynamic value) {
   if (value == null) return null;
-  final uri = value is String ? Uri.tryParse(value) : null;
-  if (uri == null ||
-      !OfficialSite.validImage(value as String) ||
-      uri.userInfo.isNotEmpty ||
-      uri.port != 443) {
+  if (value is! String || !OfficialSite.validImage(value)) {
     throw const FormatException('Invalid community image');
   }
   return value;
@@ -307,6 +302,27 @@ class DanmakuSettings {
   int get hashCode =>
       Object.hash(enabled, opacity, scale, rolling, top, bottom);
 
-  static bool validMessage(String text) =>
-      text.trim().isNotEmpty && utf8.encode(text.trim()).length <= 60;
+  static const maxMessageBytes = 60;
+
+  static int messageByteLength(String text) {
+    final trimmed = text.trim();
+    var bytes = 0;
+    for (final rune in trimmed.runes) {
+      if (rune <= 0x7f) {
+        bytes += 1;
+      } else if (rune <= 0x7ff) {
+        bytes += 2;
+      } else if (rune <= 0xffff) {
+        bytes += 3;
+      } else {
+        bytes += 4;
+      }
+    }
+    return bytes;
+  }
+
+  static bool validMessage(String text) {
+    final bytes = messageByteLength(text);
+    return bytes > 0 && bytes <= maxMessageBytes;
+  }
 }

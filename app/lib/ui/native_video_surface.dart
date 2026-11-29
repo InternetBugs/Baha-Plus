@@ -10,7 +10,6 @@ import '../core/danmaku_animation.dart';
 import '../core/native_danmaku.dart';
 import '../core/playback_state.dart';
 import '../data/native_playback.dart';
-import 'chrome.dart';
 
 export '../core/native_danmaku.dart';
 
@@ -19,18 +18,11 @@ class NativeVideoSurface extends StatefulWidget {
     required this.playback,
     required this.danmaku,
     required this.settings,
-    required this.errorLabel,
-    required this.retryLabel,
-    required this.onRetry,
-    this.suppressErrors = false,
     super.key,
   });
   final NativePlayback playback;
   final List<NativeDanmaku> danmaku;
   final DanmakuSettings settings;
-  final String errorLabel, retryLabel;
-  final VoidCallback onRetry;
-  final bool suppressErrors;
 
   @override
   State<NativeVideoSurface> createState() => NativeVideoSurfaceState();
@@ -67,7 +59,6 @@ class NativeVideoSurfaceState extends State<NativeVideoSurface>
   int _animatedUpdates = 0;
   int _maxBuildUs = 0, _maxRasterUs = 0;
   VideoPlayerController? _video;
-  bool _failed = false;
   int get cachedTextPainters => _text.length;
   int get cachedRasterBytes => _sprites.bytes;
   int get cachedRasterImages => _sprites.length;
@@ -160,12 +151,8 @@ class NativeVideoSurfaceState extends State<NativeVideoSurface>
       forceRedraw: forceRedraw || discontinuity || !running,
       currentState: state,
     );
-    final failed = state.phase.name == 'error' && !widget.suppressErrors;
-    if (_video != widget.playback.video || _failed != failed) {
-      setState(() {
-        _video = widget.playback.video;
-        _failed = failed;
-      });
+    if (_video != widget.playback.video) {
+      setState(() => _video = widget.playback.video);
     }
   }
 
@@ -380,33 +367,6 @@ class NativeVideoSurfaceState extends State<NativeVideoSurface>
             ),
           ),
         ),
-        if (_failed)
-          ColoredBox(
-            color: Colors.black,
-            child: Center(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    widget.errorLabel,
-                    style: const TextStyle(color: Colors.white),
-                  ),
-                  const SizedBox(height: 14),
-                  GlassActionPill(
-                    useOwnLayer: true,
-                    platformViewBackdrop: true,
-                    settings: mediaGlass.copyWith(
-                      backerColor: const Color(0x66000000),
-                      saturation: 1.0,
-                    ),
-                    foregroundColor: Colors.white,
-                    label: widget.retryLabel,
-                    onTap: widget.onRetry,
-                  ),
-                ],
-              ),
-            ),
-          ),
       ],
     ),
   );
@@ -659,7 +619,7 @@ class _DanmakuPainter extends CustomPainter {
         final x = item.isRolling
             ? size.width - progress * (size.width + painter.width)
             : (size.width - painter.width) / 2;
-        final y = identical(item.mode, 'bottom') || item.mode == 'bottom'
+        final y = item.mode == 'bottom'
             ? size.height - (lane + 1) * lineHeight - 5
             : lane * lineHeight + 5;
         final sprite = sprites.obtain(item.id, painter, pixelRatio);

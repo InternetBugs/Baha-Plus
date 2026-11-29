@@ -314,7 +314,7 @@ class AppStore extends ChangeNotifier {
       'language': language,
       'appearance': appearance,
       'operation': operation.intent.name,
-      'backend': usesNativePlayback ? nativePlaybackBackend : 'webview',
+      'backend': usesNativeHttpPlayback ? nativePlaybackBackend : 'webview',
       'foreground': applicationActive,
       'browserVisible': browserVisible,
       'phase': state.phase.name,
@@ -380,7 +380,6 @@ class AppStore extends ChangeNotifier {
   Anime? playingAnime;
   AnimeDetail? playerDetail;
   String? playingVideoId;
-  bool get usesNativePlayback => usesNativeHttpPlayback;
   bool get applicationActive => _applicationActive;
   bool get playbackActive => _applicationActive || _pictureInPicturePlayback;
   bool playerFullscreen = false;
@@ -388,7 +387,6 @@ class AppStore extends ChangeNotifier {
   final playback = ValueNotifier<PlaybackState>(const PlaybackState());
   bool detailLoading = false, detailFailed = false;
   bool catalogLoading = false, catalogFailed = false;
-  String? catalogError;
   bool _catalogNeedsRetryOnResume = false;
   int _catalogGeneration = 0, _detailGeneration = 0;
   Future<void> _catalogCacheWrite = Future.value();
@@ -557,20 +555,16 @@ class AppStore extends ChangeNotifier {
         DateTime.now().add(const Duration(minutes: 2)),
       ), limit: 20);
 
-  void updateCachedCommentPage(String videoId, int sort, CommentPage page) {
-    if (_disposed) return;
-    final key = _commentKey(videoId, sort);
-    _commentPreviewRequests.remove(key);
-    _storeCommentPage(key, page);
-    commentsVersion.value++;
-  }
-
   void updateCachedCommentsPage(
     String videoId,
     CommentPage page, {
     int order = 1,
   }) {
-    if (order == 1) updateCachedCommentPage(videoId, order, page);
+    if (_disposed || order != 1) return;
+    final key = _commentKey(videoId, order);
+    _commentPreviewRequests.remove(key);
+    _storeCommentPage(key, page);
+    commentsVersion.value++;
   }
 
   void invalidateCommentsCache([String? videoId]) {
@@ -1043,7 +1037,6 @@ class AppStore extends ChangeNotifier {
           'rate',
           'mute',
           'quality',
-          'danmaku',
         ].contains(action)) {
       return;
     }
@@ -1066,14 +1059,11 @@ class AppStore extends ChangeNotifier {
       );
     }
     try {
-      await _sendPlayerCommand(action, value);
+      await nativeHttpPlayback?.command(action, value);
     } finally {
       if (preferenceWrite != null) await preferenceWrite;
     }
   }
-
-  Future<bool> _sendPlayerCommand(String action, double? value) async =>
-      await nativeHttpPlayback?.command(action, value) ?? false;
 
   Catalog? _derivedCatalog;
   late HomeFeedBuilder _homeFeedBuilder;
@@ -1112,18 +1102,8 @@ class AppStore extends ChangeNotifier {
   bool get libraryCatalogHasMore => _libraryCatalogHasMore;
   String? get libraryCatalogError => _libraryCatalogError;
 
-  Future<void> loadMoreLibraryCatalog({bool reset = false}) async {
-    if (_disposed) return;
-    if (reset) {
-      _libraryCancel?.complete();
-      _libraryPages.clear();
-      _libraryMergedItems = null;
-      _libraryCatalog = null;
-      _nextLibraryPage = 1;
-      _libraryCatalogHasMore = true;
-    } else if (_libraryCatalogLoading || !_libraryCatalogHasMore) {
-      return;
-    }
+  Future<void> loadMoreLibraryCatalog() async {
+    if (_disposed || _libraryCatalogLoading || !_libraryCatalogHasMore) return;
     final generation = ++_libraryGeneration;
     final cancel = _libraryCancel = Completer<void>();
     _libraryCatalogLoading = true;
@@ -1505,7 +1485,6 @@ class AppStore extends ChangeNotifier {
     final generation = ++_catalogGeneration;
     catalogLoading = true;
     catalogFailed = false;
-    catalogError = null;
     _emit();
     Catalog? updated;
     try {
@@ -1527,7 +1506,6 @@ class AppStore extends ChangeNotifier {
         return;
       }
       catalogFailed = true;
-      catalogError = error is OfficialAppApiException ? error.code : 'network';
       diagnostics.record('catalog.failed', _metadataFailureData(error));
     } finally {
       if (!_disposed && generation == _catalogGeneration) {
@@ -1732,13 +1710,7 @@ class AppStore extends ChangeNotifier {
     if (_disposed || loggingOut) return;
     final clearingOwner = hasAccount;
     _invalidateAccountRequests();
-    _resetNotifications();
-    accountProfile = null;
-    favorites = [];
-    history = [];
-    accountSynced = false;
-    if (clearingOwner) _resetAccountComments();
-    unawaited(_saveAccountSnapshot(null));
+    _clearAccountData(clearProfile: true, resetComments: clearingOwner);
     final pending = OfficialCookieRotation.pending;
     if (pending != null) {
       final generation = _accountGeneration;
@@ -1763,13 +1735,11 @@ class AppStore extends ChangeNotifier {
     _loggingOut = true;
     _favoriteAfterLogin = null;
     _invalidateAccountRequests();
-    _resetNotifications();
-    accountProfile = null;
-    favorites = [];
-    history = [];
-    accountSynced = false;
-    accountNeedsRefresh = false;
-    _resetAccountComments();
+    _clearAccountData(
+      clearProfile: true,
+      resetNeedsRefresh: true,
+      clearCache: false,
+    );
     _detailGeneration++;
     _searchGeneration++;
     _posterGeneration++;
@@ -1857,13 +1827,7 @@ class AppStore extends ChangeNotifier {
           owner == accountProfile?.id.toLowerCase()) {
         _confirmFavorite(anime, desired);
         _emit();
-        unawaited(
-          _saveAccountSnapshot({
-            'profile': accountProfile?.toJson(),
-            'favorites': favorites.map((item) => item.toJson()).toList(),
-            'history': history.map((item) => item.toJson()).toList(),
-          }),
-        );
+        unawaited(_saveCurrentAccountSnapshot());
       }
     } on CommunityException catch (error) {
       if (!_disposed && generation == _accountGeneration) {
@@ -2154,15 +2118,7 @@ class AppStore extends ChangeNotifier {
         ? null
         : DateTime.now().millisecondsSinceEpoch;
     accountPortraitVersion++;
-    return _saveAccountSnapshot(
-      profile == null
-          ? null
-          : {
-              'profile': profile.toJson(),
-              'favorites': [for (final anime in favorites) anime.toJson()],
-              'history': [for (final entry in history) entry.toJson()],
-            },
-    );
+    return _saveCurrentAccountSnapshot(profileOverride: profile);
   }
 
   Future<void> syncAccount({String? expectedOwner}) async {
@@ -2244,11 +2200,7 @@ class AppStore extends ChangeNotifier {
         (profile == null && accountSynced);
     if (ownerChanged) {
       _profileCheckedAt = null;
-      _resetNotifications();
-      favorites = [];
-      history = [];
-      accountSynced = false;
-      unawaited(_saveAccountSnapshot(null));
+      _clearAccountData(resetComments: false);
     } else if (!fresh &&
         _profileCheckedAt != null &&
         previous != null &&
@@ -2266,6 +2218,35 @@ class AppStore extends ChangeNotifier {
     }
     accountProfile = profile;
     if (ownerChanged) _resetAccountComments();
+  }
+
+  void _clearAccountData({
+    bool clearProfile = false,
+    bool resetNeedsRefresh = false,
+    bool resetComments = true,
+    bool clearCache = true,
+  }) {
+    _resetNotifications();
+    if (clearProfile) accountProfile = null;
+    favorites = [];
+    history = [];
+    accountSynced = false;
+    if (resetNeedsRefresh) accountNeedsRefresh = false;
+    if (resetComments) _resetAccountComments();
+    if (clearCache) unawaited(_saveAccountSnapshot(null));
+  }
+
+  Future<void> _saveCurrentAccountSnapshot({AccountProfile? profileOverride}) {
+    final profile = profileOverride ?? accountProfile;
+    return _saveAccountSnapshot(
+      profile == null
+          ? null
+          : AccountSnapshot(
+              profile: profile,
+              favorites: favorites,
+              history: history,
+            ).toJson(),
+    );
   }
 
   void _invalidateAccountRequests() {
@@ -2353,14 +2334,7 @@ class AppStore extends ChangeNotifier {
       final ownerChanged =
           accountProfile?.id.toLowerCase() != profile.id.toLowerCase();
       accountProfile = profile;
-      if (ownerChanged) {
-        _resetNotifications();
-        favorites = [];
-        history = [];
-        accountSynced = false;
-        _resetAccountComments();
-        unawaited(_saveAccountSnapshot(null));
-      }
+      if (ownerChanged) _clearAccountData();
       accountNeedsRefresh = true;
       browserVisible = false;
       busy = false;
@@ -2388,15 +2362,8 @@ class AppStore extends ChangeNotifier {
         detailFailed = true;
         _begin(BrowserIntent.idle);
       case 'account-guest':
-        _resetNotifications();
         _invalidateAccountRequests();
-        accountProfile = null;
-        favorites = [];
-        history = [];
-        accountSynced = false;
-        accountNeedsRefresh = false;
-        _resetAccountComments();
-        unawaited(_saveAccountSnapshot(null));
+        _clearAccountData(clearProfile: true, resetNeedsRefresh: true);
         if (browserVisible) {
           notice = t('accountHint');
         } else {
@@ -2473,9 +2440,7 @@ class AppStore extends ChangeNotifier {
     _deadline?.cancel();
     operation = BrowserRequest(
       intent: intent,
-      animeId: const [BrowserIntent.detail, BrowserIntent.play].contains(intent)
-          ? _pendingAnime?.id
-          : null,
+      animeId: intent == BrowserIntent.detail ? _pendingAnime?.id : null,
       videoId: intent == BrowserIntent.play ? playingVideoId : null,
     );
   }
@@ -2614,7 +2579,7 @@ if (document.querySelector('#challenge-form, #challenge-running, #cf-challenge-r
     verificationRequired,
   );
   Object get _catalogState =>
-      (catalog, catalogLoading, catalogFailed, catalogSource, catalogError);
+      (catalog, catalogLoading, catalogFailed, catalogSource);
 
   void _captureScopes() {
     _searchScope = _searchState;

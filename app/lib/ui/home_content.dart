@@ -8,8 +8,6 @@ import 'chrome.dart';
 import 'featured_carousel.dart';
 import 'layout.dart';
 
-export 'featured_carousel.dart';
-
 class HomeContent extends StatelessWidget {
   const HomeContent({
     required this.store,
@@ -543,37 +541,19 @@ class _RecentUpdatesGrid extends StatelessWidget {
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, bounds) {
       final columns = AppLayout.landscapeTileColumns(bounds.maxWidth);
-      final count = columns == 4 ? 8 : 6;
-      final visible = items.take(count).toList();
-      final rows = (visible.length + columns - 1) ~/ columns;
-      return Column(
-        children: [
-          for (var row = 0; row < rows; row++) ...[
-            if (row > 0) const SizedBox(height: 22),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                for (var col = 0; col < columns; col++) ...[
-                  if (col > 0) const SizedBox(width: 16),
-                  Expanded(
-                    child: row * columns + col < visible.length
-                        ? AnimeTile(
-                            key: ValueKey(
-                              'recent-${visible[row * columns + col].id}',
-                            ),
-                            store: store,
-                            anime: visible[row * columns + col],
-                            showUpdateTime: true,
-                            onTap: () =>
-                                openDetail(visible[row * columns + col]),
-                          )
-                        : const SizedBox.shrink(),
-                  ),
-                ],
-              ],
-            ),
-          ],
-        ],
+      final visible = items.take(columns == 4 ? 8 : 6).toList();
+      return FixedColumnGrid(
+        columns: columns,
+        columnGap: 16,
+        rowGap: 22,
+        itemCount: visible.length,
+        itemBuilder: (context, index) => AnimeTile(
+          key: ValueKey('recent-${visible[index].id}'),
+          store: store,
+          anime: visible[index],
+          showUpdateTime: true,
+          onTap: () => openDetail(visible[index]),
+        ),
       );
     },
   );

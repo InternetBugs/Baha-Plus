@@ -1,4 +1,3 @@
-import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
 import '../core/models.dart';
 import '../data/app_store.dart';
@@ -72,33 +71,10 @@ class PlayerCompanionSection extends StatelessWidget {
         ],
         if (detail != null && detail.metadata.isNotEmpty) ...[
           const SizedBox(height: 22),
-          SectionHeading(store.t('metadata')),
-          const SizedBox(height: 12),
-          for (final item in detail.metadata)
-            Padding(
-              padding: const EdgeInsets.symmetric(vertical: 8),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: MediaQuery.textScalerOf(
-                      context,
-                    ).scale(78.0).clamp(90.0, 140.0),
-                    child: Text(
-                      item.label,
-                      style: TextStyle(color: secondary(context), fontSize: 13),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      item.value,
-                      style: const TextStyle(fontSize: 13),
-                    ),
-                  ),
-                ],
-              ),
-            ),
+          AnimeMetadataSection(
+            title: store.t('metadata'),
+            items: detail.metadata,
+          ),
         ],
       ],
     );
@@ -126,8 +102,6 @@ class _VirtualizedEpisodeGrid extends StatefulWidget {
 }
 
 class _VirtualizedEpisodeGridState extends State<_VirtualizedEpisodeGrid> {
-  static const _chipHeight = 40.0;
-  static const _spacing = 10.0;
   static const _scrollableThreshold = 60;
   ScrollController? _controller;
   String? _scrolledForVideoId;
@@ -144,18 +118,13 @@ class _VirtualizedEpisodeGridState extends State<_VirtualizedEpisodeGrid> {
     final targetId = widget.playingVideoId;
     if (targetId == null || _scrolledForVideoId == targetId) return;
     _scrolledForVideoId = targetId;
-    final index = widget.episodes.indexWhere((ep) => ep.id == targetId);
-    if (index < columns) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      final controller = _controller;
-      if (!mounted || controller == null || !controller.hasClients) return;
-      final row = index ~/ columns;
-      final target = math.max(0.0, (row - 1) * (_chipHeight + _spacing));
-      final maxExtent = controller.position.maxScrollExtent;
-      if (maxExtent > 0) {
-        controller.jumpTo(target.clamp(0.0, maxExtent));
-      }
-    });
+    scheduleScrollToCurrentEpisode(
+      controller: () => _controller,
+      mounted: () => mounted,
+      episodes: widget.episodes,
+      currentId: targetId,
+      columns: columns,
+    );
   }
 
   @override
@@ -176,9 +145,9 @@ class _VirtualizedEpisodeGridState extends State<_VirtualizedEpisodeGrid> {
         itemCount: widget.episodes.length,
         gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: count,
-          mainAxisSpacing: _spacing,
-          crossAxisSpacing: _spacing,
-          mainAxisExtent: _chipHeight,
+          mainAxisSpacing: episodeGridSpacing,
+          crossAxisSpacing: episodeGridSpacing,
+          mainAxisExtent: episodeGridChipHeight,
         ),
         itemBuilder: (context, index) {
           final episode = widget.episodes[index];

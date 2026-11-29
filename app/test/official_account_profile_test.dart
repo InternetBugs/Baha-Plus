@@ -12,20 +12,20 @@ void main() {
   const login = '<a href="https://user.gamer.com.tw/login.php">登入</a>';
 
   test('server-rendered identity does not require the JavaScript menu', () {
-    expect(officialAccountProfile(parse('$heading$owner')), {
+    expect(parseOfficialAccountProfile(parse('$heading$owner'))?.toJson(), {
       'id': 'reader',
       'displayName': 'reader',
     });
-    expect(officialAccountProfile(parse('$heading$owner$menu')), {
-      'id': 'reader',
-      'displayName': '讀者',
-    });
+    expect(
+      parseOfficialAccountProfile(parse('$heading$owner$menu'))?.toJson(),
+      {'id': 'reader', 'displayName': '讀者'},
+    );
   });
 
   test('only an explicit guest page returns guest', () {
-    expect(officialAccountProfile(parse(login)), isNull);
+    expect(parseOfficialAccountProfile(parse(login)), isNull);
     expect(
-      () => officialAccountProfile(parse('<html>loading</html>')),
+      () => parseOfficialAccountProfile(parse('<html>loading</html>')),
       throwsA(isA<CommunityException>()),
     );
   });
@@ -53,7 +53,10 @@ void main() {
 
   test('public profile reads the current nickname and avatar', () {
     expect(
-      officialPublicAccountProfile(parse(publicProfile), owner: 'Reader'),
+      parseOfficialPublicAccountProfile(
+        parse(publicProfile),
+        owner: 'Reader',
+      ).toJson(),
       {
         'id': 'Reader',
         'displayName': '新的 & 暱稱',
@@ -64,7 +67,10 @@ void main() {
 
   test('public profile rejects a different owner or incomplete data', () {
     expect(
-      () => officialPublicAccountProfile(parse(publicProfile), owner: 'other'),
+      () => parseOfficialPublicAccountProfile(
+        parse(publicProfile),
+        owner: 'other',
+      ),
       throwsA(isA<CommunityException>().having((e) => e.code, 'code', 'stale')),
     );
     for (final html in [
@@ -77,7 +83,7 @@ void main() {
       ),
     ]) {
       expect(
-        () => officialPublicAccountProfile(parse(html), owner: 'reader'),
+        () => parseOfficialPublicAccountProfile(parse(html), owner: 'reader'),
         throwsException,
       );
     }
@@ -98,7 +104,7 @@ void main() {
   ]) {
     test('untrusted or conflicting identity is rejected: $html', () {
       expect(
-        () => officialAccountProfile(parse(html)),
+        () => parseOfficialAccountProfile(parse(html)),
         throwsA(isA<CommunityException>()),
       );
     });

@@ -137,7 +137,7 @@ class _OfficialBrowserState extends State<OfficialBrowser>
   Future<void> _created(InAppWebViewController controller) async {
     _controller = controller;
     if (Platform.isAndroid) {
-      await OfficialUserAgent.resolve();
+      await OfficialUserAgent.ensureResolved();
       if (_diagnostics) {
         await InAppWebViewController.setWebContentsDebuggingEnabled(true);
       }

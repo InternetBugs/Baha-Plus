@@ -163,6 +163,15 @@ class _CommentsPageState extends State<CommentsPage> {
     _moreError = null;
   }
 
+  void _clearThreadCaches() {
+    _replies.clear();
+    _repliesVisible.clear();
+    _replyErrors.clear();
+    _loadingReplies.clear();
+    _overLimitCache.clear();
+    _visitedCursors.clear();
+  }
+
   void _switchEpisode(String videoId, {CommentPage? initialPage}) {
     _focus.unfocus();
     if (_title.scrollController.hasClients) _title.scrollController.jumpTo(0);
@@ -173,15 +182,10 @@ class _CommentsPageState extends State<CommentsPage> {
       _page = null;
       _loadedOrder = null;
       _comments.clear();
-      _replies.clear();
-      _repliesVisible.clear();
-      _replyErrors.clear();
-      _loadingReplies.clear();
+      _clearThreadCaches();
       _voting.clear();
       _unfolded.clear();
       _expandedText.clear();
-      _visitedCursors.clear();
-      _overLimitCache.clear();
       _nextPage = 0;
       _loading = cached == null;
       _refreshing = false;
@@ -279,11 +283,7 @@ class _CommentsPageState extends State<CommentsPage> {
       _loadingReplies.clear();
       if (!keepExisting) {
         _comments.clear();
-        _replies.clear();
-        _repliesVisible.clear();
-        _replyErrors.clear();
-        _overLimitCache.clear();
-        _visitedCursors.clear();
+        _clearThreadCaches();
         _nextPage = 0;
         _loadedOrder = null;
       }
@@ -295,12 +295,7 @@ class _CommentsPageState extends State<CommentsPage> {
         _comments
           ..clear()
           ..addAll(page.comments);
-        _replies.clear();
-        _repliesVisible.clear();
-        _replyErrors.clear();
-        _loadingReplies.clear();
-        _overLimitCache.clear();
-        _visitedCursors.clear();
+        _clearThreadCaches();
         _page = page;
         _loadedOrder = order;
         _nextPage = page.nextPage;
@@ -547,11 +542,7 @@ class _CommentsPageState extends State<CommentsPage> {
                 : () => _load(refresh: true),
           ),
           const SizedBox(width: 8),
-          GlassIconButton(
-            semanticLabel: store.t('close'),
-            icon: const Icon(CupertinoIcons.xmark),
-            onPressed: () => Navigator.pop(context),
-          ),
+          glassCloseButton(context, store),
         ],
       ),
       bodyOverlays: [

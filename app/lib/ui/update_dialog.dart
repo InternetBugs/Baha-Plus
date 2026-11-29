@@ -1,22 +1,5 @@
 import 'package:flutter/widgets.dart';
-import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'glass_alert.dart';
-
-export 'glass_alert.dart'
-    show
-        GlassAlert,
-        GlassAlertAction,
-        GlassAlertActionButton,
-        glassAlertSettings,
-        resolveGlassAlertQuality,
-        showGlassAlertDialog,
-        showGlassAlertRoute,
-        showGlassConfirmDialog,
-        showGlassMessageDialog;
-
-/// Optical settings calibrated for an iOS 26 floating Liquid Glass update alert.
-LiquidGlassSettings glassUpdateAlertSettings(BuildContext context) =>
-    glassAlertSettings(context);
 
 /// Presents the update-available alert using iOS 26 Liquid Glass geometry,
 /// left-aligned typography, an inset scrollable release-notes well, and

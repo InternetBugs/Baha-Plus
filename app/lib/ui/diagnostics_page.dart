@@ -95,6 +95,7 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
         builder: (context) {
           final previewLayout = AppLayout.of(context);
           final previewPad = previewLayout.pageHorizontalPadding(maxWidth: 920);
+          final previewSafe = previewLayout.padding;
           return GlassScaffold(
             backgroundColor: Theme.of(
               context,
@@ -103,35 +104,26 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
             appBar: GlassAppBar(
               title: Text(store.t('diagnosticsPreview')),
               padding: previewLayout.appBarPadding(previewPad),
-              leading: GlassIconButton(
-                semanticLabel: store.t('back'),
-                icon: const Icon(CupertinoIcons.chevron_back),
-                onPressed: () => Navigator.pop(context),
-              ),
+              leading: glassBackButton(context, store),
             ),
-            body: Builder(
-              builder: (context) {
-                final safe = MediaQuery.paddingOf(context);
-                return ListView.builder(
-                  physics: const BouncingScrollPhysics(
-                    parent: AlwaysScrollableScrollPhysics(),
-                  ),
-                  padding: EdgeInsets.fromLTRB(
-                    previewPad.left,
-                    safe.top + 64,
-                    previewPad.right,
-                    safe.bottom + 20,
-                  ),
-                  itemCount: lines.length,
-                  itemBuilder: (context, index) => Padding(
-                    padding: const EdgeInsets.only(bottom: 8),
-                    child: SelectableText(
-                      lines[index],
-                      style: const TextStyle(fontSize: 12, height: 1.5),
-                    ),
-                  ),
-                );
-              },
+            body: ListView.builder(
+              physics: const BouncingScrollPhysics(
+                parent: AlwaysScrollableScrollPhysics(),
+              ),
+              padding: EdgeInsets.fromLTRB(
+                previewPad.left,
+                previewSafe.top + 64,
+                previewPad.right,
+                previewSafe.bottom + 20,
+              ),
+              itemCount: lines.length,
+              itemBuilder: (context, index) => Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: SelectableText(
+                  lines[index],
+                  style: const TextStyle(fontSize: 12, height: 1.5),
+                ),
+              ),
             ),
           );
         },
@@ -168,11 +160,7 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
         appBar: GlassAppBar(
           title: Text(store.t('diagnosticsTitle')),
           padding: layout.appBarPadding(hPad),
-          leading: GlassIconButton(
-            semanticLabel: store.t('back'),
-            icon: const Icon(CupertinoIcons.chevron_back),
-            onPressed: () => Navigator.pop(context),
-          ),
+          leading: glassBackButton(context, store),
         ),
         body: ListView(
           physics: const BouncingScrollPhysics(
@@ -249,8 +237,8 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
             const SizedBox(height: 22),
             GlassSettingsGroup(
               children: [
-                Opacity(
-                  opacity: canExport ? 1 : .45,
+                _settingsRow(
+                  enabled: canExport,
                   child: Builder(
                     builder: (button) => GlassSettingsRow(
                       title: store.t('diagnosticsShare'),
@@ -259,16 +247,16 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
                     ),
                   ),
                 ),
-                Opacity(
-                  opacity: canExport ? 1 : .45,
+                _settingsRow(
+                  enabled: canExport,
                   child: GlassSettingsRow(
                     title: store.t('diagnosticsPreview'),
                     icon: CupertinoIcons.eye,
                     onTap: canExport ? _preview : null,
                   ),
                 ),
-                Opacity(
-                  opacity: canExport ? 1 : .45,
+                _settingsRow(
+                  enabled: canExport,
                   child: GlassSettingsRow(
                     title: store.t('diagnosticsCopy'),
                     icon: CupertinoIcons.doc_on_clipboard,
@@ -278,22 +266,12 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
               ],
             ),
             const SizedBox(height: 10),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text(
-                store.t('diagnosticsPrivacy'),
-                style: TextStyle(
-                  color: secondary(context),
-                  fontSize: 12,
-                  height: 1.6,
-                ),
-              ),
-            ),
+            GlassSettingsSectionFooter(store.t('diagnosticsPrivacy')),
             const SizedBox(height: 22),
             GlassSettingsGroup(
               children: [
-                Opacity(
-                  opacity: _busy ? .45 : 1,
+                _settingsRow(
+                  enabled: !_busy,
                   child: GlassSettingsRow(
                     title: store.t('diagnosticsFeedback'),
                     icon: CupertinoIcons.exclamationmark_bubble,
@@ -312,56 +290,27 @@ class _DiagnosticsPageState extends State<DiagnosticsPage> {
                           }, 'diagnosticsFeedbackFailed'),
                   ),
                 ),
-                Opacity(
-                  opacity: canExport ? 1 : .45,
-                  child: GlassSettingsHighlight(
+                _settingsRow(
+                  enabled: canExport,
+                  child: GlassSettingsRow(
+                    title: store.t('diagnosticsClear'),
+                    icon: CupertinoIcons.trash,
                     onTap: canExport ? _clear : null,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 18,
-                        vertical: 18,
-                      ),
-                      child: Row(
-                        children: [
-                          const Icon(
-                            CupertinoIcons.trash,
-                            color: CupertinoColors.systemRed,
-                            size: 22,
-                          ),
-                          const SizedBox(width: 14),
-                          Expanded(
-                            child: Text(
-                              store.t('diagnosticsClear'),
-                              style: const TextStyle(
-                                fontSize: 15,
-                                color: CupertinoColors.systemRed,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
+                    destructive: true,
                   ),
                 ),
               ],
             ),
             const SizedBox(height: 10),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              child: Text(
-                store.t('diagnosticsFeedbackHint'),
-                style: TextStyle(
-                  color: secondary(context),
-                  fontSize: 12,
-                  height: 1.6,
-                ),
-              ),
-            ),
+            GlassSettingsSectionFooter(store.t('diagnosticsFeedbackHint')),
           ],
         ),
       );
     },
   );
+
+  Widget _settingsRow({required bool enabled, required Widget child}) =>
+      Opacity(opacity: enabled ? 1 : .45, child: child);
 
   Widget _action(String key, VoidCallback action, {required bool enabled}) =>
       Semantics(

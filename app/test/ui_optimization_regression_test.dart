@@ -234,9 +234,6 @@ void main() {
           playback: playback,
           danmaku: items,
           settings: DanmakuSettings(opacity: opacity),
-          errorLabel: 'error',
-          retryLabel: 'retry',
-          onRetry: () {},
         ),
       );
 

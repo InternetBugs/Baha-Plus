@@ -9,7 +9,7 @@ void main() {
     final first = OfficialUserAgent.ensureResolved();
     expect(OfficialUserAgent.ensureResolved(), same(first));
     await first;
-    await OfficialUserAgent.resolve();
+    await OfficialUserAgent.ensureResolved();
     expect(OfficialUserAgent.device, startsWith('Mozilla/5.0 '));
     expect(OfficialUserAgent.value, startsWith('Mozilla/5.0 '));
     if (!Platform.isAndroid && !Platform.isIOS) {

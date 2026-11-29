@@ -107,13 +107,7 @@ class _AccountPageState extends State<AccountPage> {
           store.t('me'),
           style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 17),
         ),
-        actions: [
-          GlassIconButton(
-            semanticLabel: store.t('close'),
-            icon: const Icon(CupertinoIcons.xmark),
-            onPressed: () => Navigator.pop(context),
-          ),
-        ],
+        actions: [glassCloseButton(context, store)],
       ),
       body: LayoutBuilder(
         builder: (context, constraints) {
@@ -245,7 +239,7 @@ class _AccountPageState extends State<AccountPage> {
             ],
           ),
           const SizedBox(height: 28),
-          _sectionLabel(context, store.t('preferences')),
+          GlassSettingsSectionHeader(store.t('preferences')),
           const SizedBox(height: 8),
           GlassSettingsGroup(
             children: [
@@ -289,18 +283,13 @@ class _AccountPageState extends State<AccountPage> {
                 key: const ValueKey('account-glass-style-picker'),
                 title: store.t('glassStyle'),
                 icon: CupertinoIcons.drop,
-                valueLabel: switch (store.glassStyle) {
-                  'performance' => store.t('glassStylePerformance'),
-                  'premium' => store.t('glassStylePremium'),
-                  _ => store.t('glassStyleStandard'),
-                },
+                valueLabel: store.t(
+                  _glassStyleKeys[store.glassStyle] ?? 'glassStyleStandard',
+                ),
                 selectedValue: store.glassStyle,
                 options: [
-                  for (final MapEntry(key: value, value: labelKey) in {
-                    'performance': 'glassStylePerformance',
-                    'standard': 'glassStyleStandard',
-                    'premium': 'glassStylePremium',
-                  }.entries)
+                  for (final MapEntry(key: value, value: labelKey)
+                      in _glassStyleKeys.entries)
                     GlassSettingsOption(
                       key: ValueKey('glass-style-option-$value'),
                       value: value,
@@ -312,7 +301,7 @@ class _AccountPageState extends State<AccountPage> {
             ],
           ),
           const SizedBox(height: 28),
-          _sectionLabel(context, store.t('playback')),
+          GlassSettingsSectionHeader(store.t('playback')),
           const SizedBox(height: 8),
           GlassSettingsGroup(
             children: [
@@ -333,9 +322,9 @@ class _AccountPageState extends State<AccountPage> {
             ],
           ),
           const SizedBox(height: 10),
-          _sectionFooter(context, store.t('skipOpLongPressHint')),
+          GlassSettingsSectionFooter(store.t('skipOpLongPressHint')),
           const SizedBox(height: 28),
-          _sectionLabel(context, store.t('about')),
+          GlassSettingsSectionHeader(store.t('about')),
           const SizedBox(height: 8),
           GlassSettingsGroup(
             children: [
@@ -360,17 +349,7 @@ class _AccountPageState extends State<AccountPage> {
             ],
           ),
           const SizedBox(height: 12),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text(
-              store.t('aboutText'),
-              style: TextStyle(
-                color: secondary(context),
-                fontSize: 11,
-                height: 1.6,
-              ),
-            ),
-          ),
+          GlassSettingsSectionFooter(store.t('aboutText'), fontSize: 11),
         ],
       );
         },
@@ -378,19 +357,9 @@ class _AccountPageState extends State<AccountPage> {
     ),
   );
 
-  Widget _sectionLabel(BuildContext context, String title) => Padding(
-    padding: const EdgeInsets.only(left: 16),
-    child: Text(
-      title,
-      style: TextStyle(color: secondary(context), fontSize: 12),
-    ),
-  );
-
-  Widget _sectionFooter(BuildContext context, String text) => Padding(
-    padding: const EdgeInsets.symmetric(horizontal: 16),
-    child: Text(
-      text,
-      style: TextStyle(color: secondary(context), fontSize: 12, height: 1.6),
-    ),
-  );
+  static const _glassStyleKeys = {
+    'performance': 'glassStylePerformance',
+    'standard': 'glassStyleStandard',
+    'premium': 'glassStylePremium',
+  };
 }

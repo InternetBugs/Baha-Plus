@@ -84,11 +84,7 @@ class NativeAccountApi {
   static String? _image(String? raw) {
     if (raw == null || raw.isEmpty) return null;
     final uri = _web('/').resolve(raw);
-    return OfficialSite.validImage(uri.toString()) &&
-            uri.userInfo.isEmpty &&
-            uri.port == 443
-        ? uri.toString()
-        : null;
+    return OfficialSite.validImageUri(uri) ? uri.toString() : null;
   }
 
   Future<AccountProfile> _requireProfile(

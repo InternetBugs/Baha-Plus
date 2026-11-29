@@ -138,15 +138,14 @@ class NativeHttpPlayback extends ChangeNotifier {
         _lastAdSeconds = -1;
         _lastCanSkipAd = false;
         await _install(
-          NativePlaybackSource.fromJson({
-            'master': ad.playlist.toString(),
-            'variants': <Json>[],
-            'position': 0,
-            'duration': 172800,
-            'paused': false,
-            'rate': 1,
-            'muted': false,
-          }),
+          NativePlaybackSource(
+            master: ad.playlist,
+            position: 0,
+            duration: 172800,
+            paused: false,
+            rate: 1,
+            muted: false,
+          ),
           revision,
         );
       } else {
@@ -356,7 +355,6 @@ class NativeHttpPlayback extends ChangeNotifier {
       qualities: const [],
       quality: 0,
       hasDanmaku: false,
-      danmaku: false,
     );
   }
 

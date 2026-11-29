@@ -66,23 +66,17 @@ class _FullscreenEpisodesDialog extends StatefulWidget {
 class _FullscreenEpisodesDialogState extends State<_FullscreenEpisodesDialog> {
   final _scrollController = ScrollController();
   bool _scrolledToCurrent = false;
-  static const _chipHeight = 40.0;
-  static const _spacing = 10.0;
 
   void _scheduleInitialScroll(int columns) {
-    if (_scrolledToCurrent || widget.currentId == null) return;
+    if (_scrolledToCurrent) return;
     _scrolledToCurrent = true;
-    final index = widget.episodes.indexWhere((ep) => ep.id == widget.currentId);
-    if (index < columns) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || !_scrollController.hasClients) return;
-      final row = index ~/ columns;
-      final target = math.max(0.0, (row - 1) * (_chipHeight + _spacing));
-      final maxExtent = _scrollController.position.maxScrollExtent;
-      if (maxExtent > 0) {
-        _scrollController.jumpTo(target.clamp(0.0, maxExtent));
-      }
-    });
+    scheduleScrollToCurrentEpisode(
+      controller: () => _scrollController,
+      mounted: () => mounted,
+      episodes: widget.episodes,
+      currentId: widget.currentId,
+      columns: columns,
+    );
   }
 
   @override
@@ -191,9 +185,9 @@ class _FullscreenEpisodesDialogState extends State<_FullscreenEpisodesDialog> {
                               gridDelegate:
                                   SliverGridDelegateWithFixedCrossAxisCount(
                                     crossAxisCount: count,
-                                    mainAxisSpacing: _spacing,
-                                    crossAxisSpacing: _spacing,
-                                    mainAxisExtent: _chipHeight,
+                                    mainAxisSpacing: episodeGridSpacing,
+                                    crossAxisSpacing: episodeGridSpacing,
+                                    mainAxisExtent: episodeGridChipHeight,
                                   ),
                               itemBuilder: (context, index) {
                                 final episode = episodes[index];

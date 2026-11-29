@@ -99,13 +99,7 @@ class DetailPage extends StatelessWidget {
               style: const TextStyle(fontSize: 17),
             ),
             padding: layout.appBarPadding(hPad),
-            actions: [
-              GlassIconButton(
-                semanticLabel: store.t('close'),
-                icon: const Icon(CupertinoIcons.xmark),
-                onPressed: () => Navigator.pop(context),
-              ),
-            ],
+            actions: [glassCloseButton(context, store)],
           ),
           body: CustomScrollView(
             physics: const BouncingScrollPhysics(
@@ -143,24 +137,12 @@ class DetailPage extends StatelessWidget {
                 SliverPadding(
                   padding: EdgeInsets.fromLTRB(hPad.left, 24, hPad.right, 0),
                   sliver: SliverToBoxAdapter(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          store.t('detailUnavailable'),
-                          style: TextStyle(
-                            color: secondary(context),
-                            height: 1.6,
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                        GlassActionPill(
-                          label: store.t('retry'),
-                          minWidth: 108,
-                          height: 40,
-                          onTap: () => store.openDetail(anime),
-                        ),
-                      ],
+                    child: InlineRetryMessage(
+                      message: store.t('detailUnavailable'),
+                      retryLabel: store.t('retry'),
+                      pillMinWidth: 108,
+                      pillHeight: 40,
+                      onRetry: () => store.openDetail(anime),
                     ),
                   ),
                 ),
@@ -370,36 +352,42 @@ class DetailPage extends StatelessWidget {
     );
   }
 
+  SliverGridDelegateWithFixedCrossAxisCount _episodeGridDelegate(
+    BuildContext context,
+    double maxWidth,
+  ) => SliverGridDelegateWithFixedCrossAxisCount(
+    crossAxisCount: AppLayout.episodeColumns(maxWidth),
+    crossAxisSpacing: 10,
+    mainAxisSpacing: 12,
+    mainAxisExtent: (MediaQuery.textScalerOf(context).scale(13.5) * 1.35 + 24)
+        .clamp(44.0, 68.0),
+  );
+
+  Widget _episodeChip(
+    BuildContext context,
+    Episode episode, {
+    required String? watchedVideoId,
+  }) => EpisodeChipButton(
+    label: episode.label,
+    selected: episode.id == watchedVideoId,
+    onTap: () => _play(context, episode: episode),
+  );
+
   Widget _sliverEpisodesGrid(
     BuildContext context,
     List<Episode> episodes, {
     required String? watchedVideoId,
-  }) {
-    final textScaler = MediaQuery.textScalerOf(context);
-    final chipExtent = (textScaler.scale(13.5) * 1.35 + 24).clamp(44.0, 68.0);
-    return SliverLayoutBuilder(
-      builder: (context, constraints) {
-        final columns = AppLayout.episodeColumns(constraints.crossAxisExtent);
-        return SliverGrid.builder(
-          itemCount: episodes.length,
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            crossAxisSpacing: 10,
-            mainAxisSpacing: 12,
-            mainAxisExtent: chipExtent,
-          ),
-          itemBuilder: (context, index) {
-            final episode = episodes[index];
-            return EpisodeChipButton(
-              label: episode.label,
-              selected: episode.id == watchedVideoId,
-              onTap: () => _play(context, episode: episode),
-            );
-          },
-        );
-      },
-    );
-  }
+  }) => SliverLayoutBuilder(
+    builder: (context, constraints) => SliverGrid.builder(
+      itemCount: episodes.length,
+      gridDelegate: _episodeGridDelegate(context, constraints.crossAxisExtent),
+      itemBuilder: (context, index) => _episodeChip(
+        context,
+        episodes[index],
+        watchedVideoId: watchedVideoId,
+      ),
+    ),
+  );
 
   Widget _splitDetailBody(
     BuildContext context,
@@ -453,7 +441,10 @@ class DetailPage extends StatelessWidget {
                 if (detail.metadata.isNotEmpty) const SizedBox(height: 24),
               ],
               if (detail.metadata.isNotEmpty)
-                _metadataSection(context, detail.metadata),
+                AnimeMetadataSection(
+                  title: store.t('metadata'),
+                  items: detail.metadata,
+                ),
             ],
           ),
         ),
@@ -476,7 +467,10 @@ class DetailPage extends StatelessWidget {
         ],
         if (detail.metadata.isNotEmpty) ...[
           const SizedBox(height: 28),
-          _metadataSection(context, detail.metadata),
+          AnimeMetadataSection(
+            title: store.t('metadata'),
+            items: detail.metadata,
+          ),
         ],
         if (detail.rating != null) ...[
           const SizedBox(height: 28),
@@ -517,81 +511,32 @@ class DetailPage extends StatelessWidget {
     BuildContext context,
     List<Episode> episodes, {
     required String? watchedVideoId,
-  }) {
-    final textScaler = MediaQuery.textScalerOf(context);
-    final chipExtent = (textScaler.scale(13.5) * 1.35 + 24).clamp(44.0, 68.0);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SectionHeading(store.t('episodes')),
-        const SizedBox(height: 14),
-        LayoutBuilder(
-          builder: (context, bounds) {
-            final columns = AppLayout.episodeColumns(bounds.maxWidth);
-            final useScrollBox = episodes.length > 60;
-            final grid = GridView.builder(
-              primary: false,
-              shrinkWrap: !useScrollBox,
-              physics: useScrollBox
-                  ? const BouncingScrollPhysics()
-                  : const NeverScrollableScrollPhysics(),
-              padding: EdgeInsets.zero,
-              itemCount: episodes.length,
-              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-                crossAxisCount: columns,
-                crossAxisSpacing: 10,
-                mainAxisSpacing: 12,
-                mainAxisExtent: chipExtent,
-              ),
-              itemBuilder: (context, index) {
-                final episode = episodes[index];
-                return EpisodeChipButton(
-                  label: episode.label,
-                  selected: episode.id == watchedVideoId,
-                  onTap: () => _play(context, episode: episode),
-                );
-              },
-            );
-            return useScrollBox ? SizedBox(height: 360, child: grid) : grid;
-          },
-        ),
-      ],
-    );
-  }
-
-  Widget _metadataSection(BuildContext context, List<Metadata> items) {
-    final labelWidth = MediaQuery.textScalerOf(
-      context,
-    ).scale(78.0).clamp(90.0, 140.0);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        SectionHeading(store.t('metadata')),
-        const SizedBox(height: 12),
-        for (final metadata in items)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  width: labelWidth,
-                  child: Text(
-                    metadata.label,
-                    style: TextStyle(color: secondary(context), fontSize: 13),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: Text(
-                    metadata.value,
-                    style: const TextStyle(fontSize: 13),
-                  ),
-                ),
-              ],
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      SectionHeading(store.t('episodes')),
+      const SizedBox(height: 14),
+      LayoutBuilder(
+        builder: (context, bounds) {
+          final useScrollBox = episodes.length > 60;
+          final grid = GridView.builder(
+            primary: false,
+            shrinkWrap: !useScrollBox,
+            physics: useScrollBox
+                ? const BouncingScrollPhysics()
+                : const NeverScrollableScrollPhysics(),
+            padding: EdgeInsets.zero,
+            itemCount: episodes.length,
+            gridDelegate: _episodeGridDelegate(context, bounds.maxWidth),
+            itemBuilder: (context, index) => _episodeChip(
+              context,
+              episodes[index],
+              watchedVideoId: watchedVideoId,
             ),
-          ),
-      ],
-    );
-  }
+          );
+          return useScrollBox ? SizedBox(height: 360, child: grid) : grid;
+        },
+      ),
+    ],
+  );
 }

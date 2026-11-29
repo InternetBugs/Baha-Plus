@@ -100,11 +100,7 @@ class _NotificationsPageState extends State<NotificationsPage>
             title: Text(store.t('notifications')),
             largeTitleController: _title,
             padding: layout.appBarPadding(hPad),
-            leading: GlassIconButton(
-              semanticLabel: store.t('back'),
-              icon: const Icon(CupertinoIcons.chevron_back),
-              onPressed: () => Navigator.pop(context),
-            ),
+            leading: glassBackButton(context, store),
             actions: [
               GlassButtonGroup.icons(
                 key: const ValueKey('notifications-actions-capsule'),

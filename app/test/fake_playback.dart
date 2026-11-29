@@ -67,7 +67,6 @@ class FakeHttpPlayback extends NativeHttpPlayback {
         qualities: current.qualities,
         quality: current.quality,
         hasDanmaku: current.hasDanmaku,
-        danmaku: current.danmaku,
       );
     }
   }

@@ -188,17 +188,13 @@ class _CompactCommentsPreviewState extends State<CompactCommentsPreview> {
             padding: EdgeInsets.all(20),
             child: Center(child: CupertinoActivityIndicator()),
           )
-        else if (_error != null) ...[
-          Text(
-            communityError(widget.store, _error),
-            style: TextStyle(color: secondary(context), height: 1.6),
-          ),
-          const SizedBox(height: 12),
-          GlassActionPill(
-            label: widget.store.t('retry'),
-            onTap: () => _load(),
-          ),
-        ] else if (comments.isEmpty) ...[
+        else if (_error != null)
+          InlineRetryMessage(
+            message: communityError(widget.store, _error),
+            retryLabel: widget.store.t('retry'),
+            onRetry: _load,
+          )
+        else if (comments.isEmpty) ...[
           Text(
             widget.store.t('noComments'),
             style: TextStyle(color: secondary(context), height: 1.6),
@@ -249,18 +245,15 @@ class _CompactCommentsPreviewState extends State<CompactCommentsPreview> {
       alignment: AlignmentDirectional.centerStart,
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 440),
-        child: SizedBox(
+        child: GlassActionPill(
+          key: const ValueKey('open-full-comments'),
+          label: widget.store.t('viewAllRatings'),
+          icon: CupertinoIcons.text_bubble,
+          trailingIcon: CupertinoIcons.chevron_right,
+          height: 48,
+          fontSize: 14,
           width: double.infinity,
-          child: GlassActionPill(
-            key: const ValueKey('open-full-comments'),
-            label: widget.store.t('viewAllRatings'),
-            icon: CupertinoIcons.text_bubble,
-            trailingIcon: CupertinoIcons.chevron_right,
-            height: 48,
-            fontSize: 14,
-            width: double.infinity,
-            onTap: _open,
-          ),
+          onTap: _open,
         ),
       ),
     ),
@@ -281,11 +274,7 @@ class _CompactCommentsPreviewState extends State<CompactCommentsPreview> {
         pressedScale: 0.985,
         onTap: _open,
         child: Container(
-          height:
-              40 +
-              (MediaQuery.textScalerOf(context).scale(_textSize) * _lineHeight)
-                      .ceilToDouble() *
-                  (1 + collapsedCommentLines),
+          height: _cardHeight(context),
           decoration: communityCardDecoration(context),
           padding: const EdgeInsets.all(16),
           child: Row(

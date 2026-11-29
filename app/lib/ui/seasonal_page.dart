@@ -1,4 +1,3 @@
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_staggered_grid_view/flutter_staggered_grid_view.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
@@ -62,10 +61,8 @@ class _SeasonalPageState extends State<SeasonalPage> {
     }
     return _dateLabelCache.putIfAbsent(key, () {
       final day = DateTime.parse(key);
-      final weekdays = store.simplified
-          ? const ['周一', '周二', '周三', '周四', '周五', '周六', '周日']
-          : const ['週一', '週二', '週三', '週四', '週五', '週六', '週日'];
-      return '${key.substring(5).replaceAll('-', '/')} ${weekdays[day.weekday - 1]}';
+      final weekdays = bahaWeekdayLabels(simplified: store.simplified);
+      return '${key.substring(5).replaceAll('-', '/')} ${weekdays[day.weekday % 7]}';
     });
   }
 
@@ -83,11 +80,7 @@ class _SeasonalPageState extends State<SeasonalPage> {
           title: Text(store.t('seasonal')),
           largeTitleController: _title,
           padding: layout.appBarPadding(hPad),
-          leading: GlassIconButton(
-            semanticLabel: store.t('back'),
-            icon: const Icon(CupertinoIcons.chevron_back),
-            onPressed: () => Navigator.pop(context),
-          ),
+          leading: glassBackButton(context, store),
         ),
         body: CustomScrollView(
           key: const PageStorageKey('seasonal-timeline'),

@@ -1,18 +1,11 @@
 import 'dart:convert';
-import 'dart:math';
 import 'models.dart';
 
 enum BrowserIntent { idle, detail, account, play, browse }
 
 class BrowserRequest {
   BrowserRequest({required this.intent, this.animeId, this.videoId, String? id})
-    : id =
-          id ??
-          List.generate(
-            24,
-            (_) =>
-                Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'),
-          ).join();
+    : id = id ?? OfficialSite.randomHexToken(24);
 
   final BrowserIntent intent;
   final String id;

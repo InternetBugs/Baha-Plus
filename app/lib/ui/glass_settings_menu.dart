@@ -1,12 +1,9 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart';
-import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'chrome.dart';
-import 'glass_alert.dart';
 
 const _lightMenuShadow = [
   BoxShadow(color: Color(0x16000000), blurRadius: 1, spreadRadius: 0.5),
@@ -34,10 +31,6 @@ class GlassSettingsOption<T> {
 class GlassSettingsMenuController {
   _GlassSettingsMenuState? _state;
 
-  bool get isOpen => _state?._isOpen ?? false;
-
-  void open() => _state?._open();
-
   void close() => _state?._close();
 
   void toggle() => _state?._toggle();
@@ -52,33 +45,20 @@ class GlassSettingsMenuController {
 bool _isDarkMenu(BuildContext context, {bool forceDark = false}) =>
     forceDark || Theme.of(context).brightness == Brightness.dark;
 
-/// Primary label and checkmark ink inside a Liquid Glass secondary card.
-Color glassSettingsMenuInkColor(
-  BuildContext context, {
-  bool forceDark = false,
-}) => _isDarkMenu(context, forceDark: forceDark)
+Color _menuInkColor(BuildContext context, {bool forceDark = false}) =>
+    _isDarkMenu(context, forceDark: forceDark)
     ? Colors.white
     : const Color(0xff1c1c1e);
 
-/// Muted value and chevron ink inside a Liquid Glass secondary card.
-Color glassSettingsMenuMutedColor(
-  BuildContext context, {
-  bool forceDark = false,
-}) => glassSettingsMenuInkColor(
-  context,
-  forceDark: forceDark,
-).withValues(alpha: .55);
+Color _menuMutedColor(BuildContext context, {bool forceDark = false}) =>
+    _menuInkColor(context, forceDark: forceDark).withValues(alpha: .55);
 
-/// Highlight pill fill for hover and slide-to-select inside a glass menu card.
-Color glassSettingsMenuSelectionColor(
-  BuildContext context, {
-  bool forceDark = false,
-}) => _isDarkMenu(context, forceDark: forceDark)
+Color _menuSelectionColor(BuildContext context, {bool forceDark = false}) =>
+    _isDarkMenu(context, forceDark: forceDark)
     ? const Color(0x24ffffff)
     : const Color(0x14000000);
 
-/// Optical settings calibrated for an iOS 26 floating Liquid Glass menu card.
-LiquidGlassSettings glassSettingsMenuSettings(
+LiquidGlassSettings _menuSettings(
   BuildContext context, {
   bool platformViewBackdrop = false,
   bool forceDark = false,
@@ -111,12 +91,7 @@ LiquidGlassSettings glassSettingsMenuSettings(
           );
   }
 
-  final effectiveQuality = resolveGlassAlertQuality(context);
-  final useNativeFrost =
-      ui.ImageFilter.isShaderFilterSupported &&
-      effectiveQuality == GlassQuality.premium;
-
-  if (useNativeFrost) {
+  if (usesNativeGlassFrost(context)) {
     return dark
         ? LiquidGlassSettings.ios27Dark.copyWith(
             glassColor: const Color(0x28ffffff),
@@ -158,6 +133,39 @@ LiquidGlassSettings glassSettingsMenuSettings(
         );
 }
 
+GlassMenuItem _buildMenuItem(
+  BuildContext context, {
+  Key? key,
+  required String title,
+  required double paddingHeight,
+  required double minHeight,
+  required double maxHeight,
+  required double iconSize,
+  required Widget? icon,
+  required VoidCallback onTap,
+  Widget? trailing,
+  List<Widget>? submenu,
+  bool forceDark = false,
+}) {
+  final ink = _menuInkColor(context, forceDark: forceDark);
+  final itemHeight = (MediaQuery.textScalerOf(context).scale(16) + paddingHeight)
+      .clamp(minHeight, maxHeight);
+  return GlassMenuItem(
+    key: key,
+    title: title,
+    height: itemHeight,
+    iconSize: iconSize,
+    iconColor: ink,
+    icon: icon,
+    titleStyle: _settingsTextStyle(
+      context,
+    ).copyWith(color: ink, fontSize: 16, fontWeight: FontWeight.w400),
+    trailing: trailing,
+    submenu: submenu,
+    onTap: onTap,
+  );
+}
+
 /// Builds a checkmark-aligned option item matching iOS 26 picker menus.
 GlassMenuItem glassSettingsOptionItem(
   BuildContext context, {
@@ -166,32 +174,23 @@ GlassMenuItem glassSettingsOptionItem(
   required bool selected,
   required VoidCallback onTap,
   bool forceDark = false,
-}) {
-  final ink = glassSettingsMenuInkColor(context, forceDark: forceDark);
-  final itemHeight = (MediaQuery.textScalerOf(context).scale(16) + 28).clamp(
-    44.0,
-    68.0,
-  );
-  return GlassMenuItem(
-    key: key,
-    title: title,
-    height: itemHeight,
-    iconSize: 16,
-    iconColor: ink,
-    icon: SizedBox(
-      width: 16,
-      child: selected
-          ? const Center(child: Icon(CupertinoIcons.checkmark, size: 15))
-          : null,
-    ),
-    titleStyle: _settingsTextStyle(context).copyWith(
-      color: ink,
-      fontSize: 16,
-      fontWeight: FontWeight.w400,
-    ),
-    onTap: onTap,
-  );
-}
+}) => _buildMenuItem(
+  context,
+  key: key,
+  title: title,
+  paddingHeight: 28,
+  minHeight: 44,
+  maxHeight: 68,
+  iconSize: 16,
+  icon: SizedBox(
+    width: 16,
+    child: selected
+        ? const Center(child: Icon(CupertinoIcons.checkmark, size: 15))
+        : null,
+  ),
+  forceDark: forceDark,
+  onTap: onTap,
+);
 
 /// Builds a standard action item for a Liquid Glass settings menu card.
 GlassMenuItem glassSettingsActionItem(
@@ -201,27 +200,18 @@ GlassMenuItem glassSettingsActionItem(
   required VoidCallback onTap,
   IconData? icon,
   bool forceDark = false,
-}) {
-  final ink = glassSettingsMenuInkColor(context, forceDark: forceDark);
-  final itemHeight = (MediaQuery.textScalerOf(context).scale(16) + 30).clamp(
-    46.0,
-    70.0,
-  );
-  return GlassMenuItem(
-    key: key,
-    title: title,
-    height: itemHeight,
-    iconSize: 18,
-    iconColor: ink,
-    icon: icon == null ? null : Icon(icon, size: 18),
-    titleStyle: _settingsTextStyle(context).copyWith(
-      color: ink,
-      fontSize: 16,
-      fontWeight: FontWeight.w400,
-    ),
-    onTap: onTap,
-  );
-}
+}) => _buildMenuItem(
+  context,
+  key: key,
+  title: title,
+  paddingHeight: 30,
+  minHeight: 46,
+  maxHeight: 70,
+  iconSize: 18,
+  icon: icon == null ? null : Icon(icon, size: 18),
+  forceDark: forceDark,
+  onTap: onTap,
+);
 
 /// Builds a layered submenu item with a trailing value and disclosure chevron.
 GlassMenuItem glassSettingsSubmenuItem(
@@ -233,24 +223,16 @@ GlassMenuItem glassSettingsSubmenuItem(
   String? value,
   bool forceDark = false,
 }) {
-  final ink = glassSettingsMenuInkColor(context, forceDark: forceDark);
-  final muted = glassSettingsMenuMutedColor(context, forceDark: forceDark);
-  final itemHeight = (MediaQuery.textScalerOf(context).scale(16) + 30).clamp(
-    46.0,
-    70.0,
-  );
-  return GlassMenuItem(
+  final muted = _menuMutedColor(context, forceDark: forceDark);
+  return _buildMenuItem(
+    context,
     key: key,
     title: title,
-    height: itemHeight,
+    paddingHeight: 30,
+    minHeight: 46,
+    maxHeight: 70,
     iconSize: 18,
-    iconColor: ink,
     icon: icon == null ? null : Icon(icon, size: 18),
-    titleStyle: _settingsTextStyle(context).copyWith(
-      color: ink,
-      fontSize: 16,
-      fontWeight: FontWeight.w400,
-    ),
     trailing: Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -261,10 +243,9 @@ GlassMenuItem glassSettingsSubmenuItem(
               value,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: _settingsTextStyle(context).copyWith(
-                color: muted,
-                fontSize: 14,
-              ),
+              style: _settingsTextStyle(
+                context,
+              ).copyWith(color: muted, fontSize: 14),
             ),
           ),
           const SizedBox(width: 4),
@@ -273,6 +254,7 @@ GlassMenuItem glassSettingsSubmenuItem(
       ],
     ),
     submenu: submenu,
+    forceDark: forceDark,
     onTap: _noop,
   );
 }
@@ -286,12 +268,9 @@ class GlassSettingsMenu extends StatefulWidget {
     required this.items,
     required this.triggerBuilder,
     this.controller,
-    this.menuWidth,
     this.menuAlignment = GlassMenuAlignment.topRight,
-    this.menuPadding = const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
     this.platformViewBackdrop = false,
     this.forceDark = false,
-    this.morphSpeed = MorphSpeed.fast,
     this.onOpen,
     this.onClose,
     super.key,
@@ -301,12 +280,9 @@ class GlassSettingsMenu extends StatefulWidget {
   final Widget Function(BuildContext context, VoidCallback toggleMenu)
   triggerBuilder;
   final GlassSettingsMenuController? controller;
-  final double? menuWidth;
   final GlassMenuAlignment menuAlignment;
-  final EdgeInsets menuPadding;
   final bool platformViewBackdrop;
   final bool forceDark;
-  final MorphSpeed morphSpeed;
   final VoidCallback? onOpen;
   final VoidCallback? onClose;
 
@@ -354,7 +330,7 @@ class _GlassSettingsMenuState extends State<GlassSettingsMenu> {
   void _open() {
     if (!mounted || _isOpen) return;
     _isOpen = true;
-    _showBarrier();
+    _setBarrierVisible(true);
     _attachHistoryEntry();
     widget.onOpen?.call();
     _menuController.open();
@@ -364,7 +340,7 @@ class _GlassSettingsMenuState extends State<GlassSettingsMenu> {
     final wasOpen = _isOpen;
     if (!wasOpen && !_menuController.isOpen) return;
     _isOpen = false;
-    _hideBarrier();
+    _setBarrierVisible(false);
     if (!fromHistory) _detachHistoryEntry();
     _menuController.close();
     if (wasOpen) widget.onClose?.call();
@@ -373,36 +349,29 @@ class _GlassSettingsMenuState extends State<GlassSettingsMenu> {
   void _handleGlassMenuClose() {
     final wasOpen = _isOpen;
     _isOpen = false;
-    _hideBarrier();
+    _setBarrierVisible(false);
     _detachHistoryEntry();
     if (wasOpen) widget.onClose?.call();
   }
 
-  void _showBarrier() {
-    if (_barrierController.isShowing) return;
-    if (SchedulerBinding.instance.schedulerPhase ==
-        SchedulerPhase.persistentCallbacks) {
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _isOpen && !_barrierController.isShowing) {
-          _barrierController.show();
-        }
-      });
-    } else {
-      _barrierController.show();
+  void _setBarrierVisible(bool visible) {
+    if (_barrierController.isShowing == visible) return;
+    void apply() {
+      if (!mounted || _isOpen != visible || _barrierController.isShowing == visible) {
+        return;
+      }
+      if (visible) {
+        _barrierController.show();
+      } else {
+        _barrierController.hide();
+      }
     }
-  }
 
-  void _hideBarrier() {
-    if (!_barrierController.isShowing) return;
     if (SchedulerBinding.instance.schedulerPhase ==
         SchedulerPhase.persistentCallbacks) {
-      SchedulerBinding.instance.addPostFrameCallback((_) {
-        if (mounted && !_isOpen && _barrierController.isShowing) {
-          _barrierController.hide();
-        }
-      });
+      SchedulerBinding.instance.addPostFrameCallback((_) => apply());
     } else {
-      _barrierController.hide();
+      apply();
     }
   }
 
@@ -459,19 +428,19 @@ class _GlassSettingsMenuState extends State<GlassSettingsMenu> {
   @override
   Widget build(BuildContext context) {
     final screenWidth = MediaQuery.sizeOf(context).width;
-    final targetWidth =
-        widget.menuWidth ??
-        (screenWidth * .56).clamp(196, screenWidth >= 600 ? 256 : 232);
+    final targetWidth = (screenWidth * .56)
+        .clamp(196, screenWidth >= 600 ? 256 : 232)
+        .toDouble();
     final effectiveWidth = math.min(
       targetWidth,
       math.max(180.0, screenWidth - 32.0),
     );
-    final settings = glassSettingsMenuSettings(
+    final settings = _menuSettings(
       context,
       platformViewBackdrop: widget.platformViewBackdrop,
       forceDark: widget.forceDark,
     );
-    final selectionColor = glassSettingsMenuSelectionColor(
+    final selectionColor = _menuSelectionColor(
       context,
       forceDark: widget.forceDark,
     );
@@ -484,12 +453,12 @@ class _GlassSettingsMenuState extends State<GlassSettingsMenu> {
       itemBorderRadius: 20,
       menuAlignment: widget.menuAlignment,
       autoAdjustToScreen: true,
-      menuPadding: widget.menuPadding,
+      menuPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       settings: settings,
       selectionColor: selectionColor,
       platformViewBackdrop: widget.platformViewBackdrop,
       showDismissBarrier: false,
-      morphSpeed: widget.morphSpeed,
+      morphSpeed: MorphSpeed.fast,
       onClose: _handleGlassMenuClose,
       triggerBuilder: (context, _) => widget.triggerBuilder(context, _toggle),
     );
@@ -574,8 +543,48 @@ class GlassSettingsGroup extends StatelessWidget {
   }
 }
 
+/// Small muted section header above a [GlassSettingsGroup].
+class GlassSettingsSectionHeader extends StatelessWidget {
+  const GlassSettingsSectionHeader(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.only(left: 16),
+    child: Text(text, style: TextStyle(color: secondary(context), fontSize: 12)),
+  );
+}
+
+/// Small muted caption footer below a [GlassSettingsGroup].
+class GlassSettingsSectionFooter extends StatelessWidget {
+  const GlassSettingsSectionFooter(
+    this.text, {
+    this.fontSize = 12,
+    this.height = 1.6,
+    super.key,
+  });
+
+  final String text;
+  final double fontSize;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 16),
+    child: Text(
+      text,
+      style: TextStyle(
+        color: secondary(context),
+        fontSize: fontSize,
+        height: height,
+      ),
+    ),
+  );
+}
+
 /// Interactive press-highlighted surface for rows inside a [GlassSettingsGroup].
-class GlassSettingsHighlight extends StatefulWidget {
+class GlassSettingsHighlight extends StatelessWidget {
   const GlassSettingsHighlight({
     required this.child,
     this.onTap,
@@ -588,76 +597,33 @@ class GlassSettingsHighlight extends StatefulWidget {
   final bool semanticButton;
 
   @override
-  State<GlassSettingsHighlight> createState() => _GlassSettingsHighlightState();
-}
-
-class _GlassSettingsHighlightState extends State<GlassSettingsHighlight> {
-  bool _pressed = false;
-  bool _hovered = false;
-  bool _focused = false;
-
-  void _setPressed(bool value) {
-    if (_pressed == value) return;
-    setState(() => _pressed = value);
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final enabled = widget.onTap != null;
+    final enabled = onTap != null;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final highlight = !enabled
-        ? Colors.transparent
-        : _pressed
-        ? (dark ? const Color(0x16ffffff) : const Color(0x0f000000))
-        : (_hovered || _focused)
-        ? (dark ? const Color(0x0cffffff) : const Color(0x07000000))
-        : Colors.transparent;
-    Widget content = AnimatedContainer(
-      duration: reduceMotion || _pressed
-          ? Duration.zero
-          : const Duration(milliseconds: 140),
-      curve: Curves.easeOutCubic,
-      color: highlight,
-      child: widget.child,
-    );
-    if (widget.semanticButton) {
-      content = Semantics(button: true, enabled: enabled, child: content);
-    }
-    return Focus(
-      canRequestFocus: enabled,
-      onFocusChange: (focused) => setState(() => _focused = focused),
-      child: Shortcuts(
-        shortcuts: const {
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
-        child: Actions(
-          actions: {
-            ActivateIntent: CallbackAction<ActivateIntent>(
-              onInvoke: (_) {
-                widget.onTap?.call();
-                return null;
-              },
-            ),
-          },
-          child: MouseRegion(
-            cursor: enabled
-                ? SystemMouseCursors.click
-                : SystemMouseCursors.basic,
-            onEnter: enabled ? (_) => setState(() => _hovered = true) : null,
-            onExit: enabled ? (_) => setState(() => _hovered = false) : null,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTapDown: enabled ? (_) => _setPressed(true) : null,
-              onTapUp: enabled ? (_) => _setPressed(false) : null,
-              onTapCancel: enabled ? () => _setPressed(false) : null,
-              onTap: widget.onTap,
-              child: content,
-            ),
-          ),
-        ),
-      ),
+    return BahaInteractiveRegion(
+      onTap: onTap,
+      builder: (context, pressed, hovered, focused) {
+        final highlight = !enabled
+            ? Colors.transparent
+            : pressed
+            ? (dark ? const Color(0x16ffffff) : const Color(0x0f000000))
+            : (hovered || focused)
+            ? (dark ? const Color(0x0cffffff) : const Color(0x07000000))
+            : Colors.transparent;
+        Widget content = AnimatedContainer(
+          duration: reduceMotion || pressed
+              ? Duration.zero
+              : const Duration(milliseconds: 140),
+          curve: Curves.easeOutCubic,
+          color: highlight,
+          child: child,
+        );
+        if (semanticButton) {
+          content = Semantics(button: true, enabled: enabled, child: content);
+        }
+        return content;
+      },
     );
   }
 }
@@ -752,7 +718,6 @@ class GlassSettingsSwitchRow extends StatelessWidget {
     required this.icon,
     required this.value,
     required this.onChanged,
-    this.description,
     super.key,
   });
 
@@ -760,7 +725,6 @@ class GlassSettingsSwitchRow extends StatelessWidget {
   final IconData icon;
   final bool value;
   final ValueChanged<bool> onChanged;
-  final String? description;
 
   @override
   Widget build(BuildContext context) => GlassSettingsHighlight(
@@ -772,25 +736,7 @@ class GlassSettingsSwitchRow extends StatelessWidget {
         children: [
           Icon(icon, color: brandBlue, size: 22),
           const SizedBox(width: 14),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(title, style: const TextStyle(fontSize: 15)),
-                if (description != null) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    description!,
-                    style: TextStyle(
-                      color: secondary(context),
-                      fontSize: 11,
-                      height: 1.4,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
+          Expanded(child: Text(title, style: const TextStyle(fontSize: 15))),
           const SizedBox(width: 10),
           GlassSwitch(
             value: value,
@@ -816,7 +762,6 @@ class GlassSettingsPickerRow<T> extends StatefulWidget {
     required this.selectedValue,
     required this.options,
     required this.onSelected,
-    this.menuWidth,
     super.key,
   });
 
@@ -826,7 +771,6 @@ class GlassSettingsPickerRow<T> extends StatefulWidget {
   final T selectedValue;
   final List<GlassSettingsOption<T>> options;
   final ValueChanged<T> onSelected;
-  final double? menuWidth;
 
   @override
   State<GlassSettingsPickerRow<T>> createState() =>
@@ -856,7 +800,6 @@ class _GlassSettingsPickerRowState<T> extends State<GlassSettingsPickerRow<T>> {
               constraints: const BoxConstraints(maxWidth: 168),
               child: GlassSettingsMenu(
                 controller: _menuController,
-                menuWidth: widget.menuWidth,
                 menuAlignment: GlassMenuAlignment.topRight,
                 items: [
                   for (final option in widget.options)

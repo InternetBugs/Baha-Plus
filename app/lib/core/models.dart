@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' show Random;
 
 import 'package:flutter/foundation.dart' show listEquals;
 
@@ -10,6 +11,7 @@ class OfficialSite {
   static final home = Uri.parse('https://ani.gamer.com.tw/');
   static final logout = Uri.parse('https://user.gamer.com.tw/logout.php');
   static final _id = RegExp(r'^[0-9]{1,10}$');
+  static final _secureRandom = Random.secure();
 
   static bool validId(String value) => _id.hasMatch(value);
   static bool allowedNavigation(Uri url) =>
@@ -22,17 +24,20 @@ class OfficialSite {
   static bool desktopPlayer(Uri url) =>
       trustedOrigin(url) &&
       const ['/animeRef.php', '/animeVideo.php'].contains(url.path);
+  static bool validImageUri(Uri uri) =>
+      uri.scheme == 'https' &&
+      uri.host.endsWith('.bahamut.com.tw') &&
+      uri.userInfo.isEmpty &&
+      uri.port == 443;
   static bool validImage(String value) {
     final uri = Uri.tryParse(value);
-    return uri != null &&
-        uri.scheme == 'https' &&
-        uri.host.endsWith('.bahamut.com.tw');
+    return uri != null && validImageUri(uri);
   }
 
-  static Uri series(String id) {
-    if (!validId(id)) throw const FormatException('Invalid series ID');
-    return home.resolve('animeRef.php').replace(queryParameters: {'sn': id});
-  }
+  static String randomHexToken(int byteLength) => List.generate(
+    byteLength,
+    (_) => _secureRandom.nextInt(256).toRadixString(16).padLeft(2, '0'),
+  ).join();
 
   static Uri video(String id) {
     if (!validId(id)) throw const FormatException('Invalid video ID');
@@ -416,18 +421,11 @@ class AccountProfile {
       displayName: json['displayName'] as String,
       avatar: json['avatar'] as String?,
     );
-    final avatarUri = profile.avatar == null
-        ? null
-        : Uri.tryParse(profile.avatar!);
     if (!_id.hasMatch(profile.id) ||
         profile.displayName.trim().isEmpty ||
         profile.displayName.runes.length > 100 ||
         _control.hasMatch(profile.displayName) ||
-        (profile.avatar != null &&
-            (avatarUri == null ||
-                !OfficialSite.validImage(profile.avatar!) ||
-                avatarUri.userInfo.isNotEmpty ||
-                avatarUri.port != 443))) {
+        (profile.avatar != null && !OfficialSite.validImage(profile.avatar!))) {
       throw const FormatException('Invalid official account profile');
     }
     return profile;
@@ -480,12 +478,6 @@ class RatingSummary {
   final double value;
   final int count;
   final List<int> distribution;
-
-  Json toJson() => {
-    'value': value,
-    'count': count,
-    'distribution': distribution,
-  };
 }
 
 class AnimeDetail {

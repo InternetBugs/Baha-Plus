@@ -7,9 +7,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../core/models.dart';
 import '../data/app_store.dart';
 import 'chrome.dart';
-import 'community_widgets.dart' show formatEpisodeNumberLabel;
 import 'layout.dart';
-export 'home_content.dart';
 
 typedef ShowAnime = void Function(Anime anime);
 typedef ShowCollection = void Function(AnimeCollection collection);
@@ -26,22 +24,11 @@ class CatalogStatus extends StatelessWidget {
   @override
   Widget build(BuildContext context) => SliverToBoxAdapter(
     child: store.catalogFailed
-        ? Padding(
+        ? InlineRetryMessage(
             padding: padding,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  store.t('catalogUnavailable'),
-                  style: TextStyle(color: secondary(context), height: 1.6),
-                ),
-                const SizedBox(height: 12),
-                GlassActionPill(
-                  label: store.t('retry'),
-                  onTap: store.refreshCatalog,
-                ),
-              ],
-            ),
+            message: store.t('catalogUnavailable'),
+            retryLabel: store.t('retry'),
+            onRetry: store.refreshCatalog,
           )
         : store.catalogLoading && store.catalog.items.isEmpty
         ? const Padding(
@@ -272,6 +259,15 @@ class ContinueCard extends StatelessWidget {
                     const SizedBox(height: 8),
                     LayoutBuilder(
                       builder: (context, bounds) {
+                        final progressLabel = Text(
+                          progressText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: secondary(context),
+                          ),
+                        );
                         final stackActions =
                             nextButton != null &&
                             (bounds.maxWidth < 210 ||
@@ -282,15 +278,7 @@ class ContinueCard extends StatelessWidget {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               if (progressText.isNotEmpty) ...[
-                                Text(
-                                  progressText,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: secondary(context),
-                                  ),
-                                ),
+                                progressLabel,
                                 const SizedBox(height: 8),
                               ],
                               Row(
@@ -306,17 +294,7 @@ class ContinueCard extends StatelessWidget {
                         }
                         return Row(
                           children: [
-                            Expanded(
-                              child: Text(
-                                progressText,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: secondary(context),
-                                ),
-                              ),
-                            ),
+                            Expanded(child: progressLabel),
                             if (nextButton != null) ...[
                               const SizedBox(width: 8),
                               nextButton,
@@ -337,6 +315,52 @@ class ContinueCard extends StatelessWidget {
       ),
     );
   }
+}
+
+class _ResponsiveSliverGrid extends StatelessWidget {
+  const _ResponsiveSliverGrid({
+    required this.gridKey,
+    required this.itemCount,
+    required this.itemBuilder,
+    required this.mainAxisSpacing,
+    required this.crossAxisSpacing,
+    this.listBottomPadding = 0,
+  });
+
+  final Key gridKey;
+  final int itemCount;
+  final IndexedWidgetBuilder itemBuilder;
+  final double mainAxisSpacing;
+  final double crossAxisSpacing;
+  final double listBottomPadding;
+
+  @override
+  Widget build(BuildContext context) => SliverLayoutBuilder(
+    builder: (context, constraints) {
+      if (constraints.crossAxisExtent < 680) {
+        return SliverList.builder(
+          itemCount: itemCount,
+          itemBuilder: (context, index) {
+            final child = itemBuilder(context, index);
+            return listBottomPadding > 0
+                ? Padding(
+                    padding: EdgeInsets.only(bottom: listBottomPadding),
+                    child: child,
+                  )
+                : child;
+          },
+        );
+      }
+      return SliverMasonryGrid.count(
+        key: gridKey,
+        crossAxisCount: constraints.crossAxisExtent >= 1100 ? 3 : 2,
+        mainAxisSpacing: mainAxisSpacing,
+        crossAxisSpacing: crossAxisSpacing,
+        childCount: itemCount,
+        itemBuilder: itemBuilder,
+      );
+    },
+  );
 }
 
 class HistoryContent extends StatelessWidget {
@@ -389,43 +413,20 @@ class HistoryContent extends StatelessWidget {
         ),
       );
     }
-    return SliverLayoutBuilder(
-      builder: (context, constraints) {
-        if (constraints.crossAxisExtent < 680) {
-          return SliverList.builder(
-            itemCount: store.history.length,
-            itemBuilder: (context, index) {
-              final entry = store.history[index];
-              return Padding(
-                padding: const EdgeInsets.only(bottom: 14),
-                child: ContinueCard(
-                  store: store,
-                  entry: entry,
-                  onOpenDetail: openDetail == null
-                      ? null
-                      : () => openDetail!(entry.anime),
-                ),
-              );
-            },
-          );
-        }
-        final columns = constraints.crossAxisExtent >= 1100 ? 3 : 2;
-        return SliverMasonryGrid.count(
-          key: const ValueKey('history-grid'),
-          crossAxisCount: columns,
-          mainAxisSpacing: 16,
-          crossAxisSpacing: 16,
-          childCount: store.history.length,
-          itemBuilder: (context, index) {
-            final entry = store.history[index];
-            return ContinueCard(
-              store: store,
-              entry: entry,
-              onOpenDetail: openDetail == null
-                  ? null
-                  : () => openDetail!(entry.anime),
-            );
-          },
+    return _ResponsiveSliverGrid(
+      gridKey: const ValueKey('history-grid'),
+      itemCount: store.history.length,
+      mainAxisSpacing: 16,
+      crossAxisSpacing: 16,
+      listBottomPadding: 14,
+      itemBuilder: (context, index) {
+        final entry = store.history[index];
+        return ContinueCard(
+          store: store,
+          entry: entry,
+          onOpenDetail: openDetail == null
+              ? null
+              : () => openDetail!(entry.anime),
         );
       },
     );
@@ -447,32 +448,16 @@ class SearchContent extends StatelessWidget {
       if (store.searching || store.searchFailed || items.isEmpty) {
         return SliverToBoxAdapter(child: SearchStatus(store: store));
       }
-      return SliverLayoutBuilder(
-        builder: (context, constraints) {
-          if (constraints.crossAxisExtent < 680) {
-            return SliverList.builder(
-              itemCount: items.length,
-              itemBuilder: (context, index) => AnimeRow(
-                store: store,
-                anime: items[index],
-                onTap: () => openDetail(items[index]),
-              ),
-            );
-          }
-          final columns = constraints.crossAxisExtent >= 1100 ? 3 : 2;
-          return SliverMasonryGrid.count(
-            key: const ValueKey('search-results-grid'),
-            crossAxisCount: columns,
-            crossAxisSpacing: 24,
-            mainAxisSpacing: 4,
-            childCount: items.length,
-            itemBuilder: (context, index) => AnimeRow(
-              store: store,
-              anime: items[index],
-              onTap: () => openDetail(items[index]),
-            ),
-          );
-        },
+      return _ResponsiveSliverGrid(
+        gridKey: const ValueKey('search-results-grid'),
+        itemCount: items.length,
+        crossAxisSpacing: 24,
+        mainAxisSpacing: 4,
+        itemBuilder: (context, index) => AnimeRow(
+          store: store,
+          anime: items[index],
+          onTap: () => openDetail(items[index]),
+        ),
       );
     }
     return SliverToBoxAdapter(
@@ -533,30 +518,17 @@ class SearchContent extends StatelessWidget {
                     onTap: () => openDetail(anime),
                   )
               else
-                for (
-                  var row = 0;
-                  row < (recommended.length + recColumns - 1) ~/ recColumns;
-                  row++
-                )
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      for (var col = 0; col < recColumns; col++) ...[
-                        if (col > 0) const SizedBox(width: 24),
-                        Expanded(
-                          child: row * recColumns + col < recommended.length
-                              ? AnimeRow(
-                                  store: store,
-                                  anime: recommended[row * recColumns + col],
-                                  onTap: () => openDetail(
-                                    recommended[row * recColumns + col],
-                                  ),
-                                )
-                              : const SizedBox.shrink(),
-                        ),
-                      ],
-                    ],
+                FixedColumnGrid(
+                  columns: recColumns,
+                  columnGap: 24,
+                  rowGap: 0,
+                  itemCount: recommended.length,
+                  itemBuilder: (context, index) => AnimeRow(
+                    store: store,
+                    anime: recommended[index],
+                    onTap: () => openDetail(recommended[index]),
                   ),
+                ),
               const SizedBox(height: 26),
               SectionHeading(
                 store.t('browse'),
@@ -700,22 +672,15 @@ class LibraryContent extends StatelessWidget {
     final needsSync =
         store.libraryFilter == 'favorites' && !store.accountSynced;
     final trimmedFilter = store.libraryQuery.trim();
+    const filters = ['all', 'season', 'hot', 'favorites'];
     final filterBar = BahaSegmentedControl(
       key: const ValueKey('library-filter-control'),
-      selectedIndex: const [
-        'all',
-        'season',
-        'hot',
-        'favorites',
-      ].indexOf(store.libraryFilter).clamp(0, 3),
+      selectedIndex: filters.indexOf(store.libraryFilter).clamp(0, 3),
       segments: [
         for (final key in ['all', 'seasonFilter', 'hotFilter', 'favorites'])
           GlassSegment(label: store.t(key)),
       ],
-      onSegmentSelected: (index) => store.selectTab(
-        2,
-        filter: const ['all', 'season', 'hot', 'favorites'][index],
-      ),
+      onSegmentSelected: (index) => store.selectTab(2, filter: filters[index]),
     );
     return SliverMainAxisGroup(
       slivers: [
@@ -946,9 +911,7 @@ class _ScheduleContentState extends State<ScheduleContent> {
   @override
   Widget build(BuildContext context) {
     final store = widget.store;
-    final days = store.simplified
-        ? ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
-        : ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
+    final days = bahaWeekdayLabels(simplified: store.simplified);
     final items = _itemsFor(store.seasonal);
     return LayoutBuilder(
       builder: (context, bounds) {
@@ -1004,26 +967,14 @@ class _ScheduleContentState extends State<ScheduleContent> {
             else if (columns == 1)
               for (final anime in items) _compactRow(context, anime)
             else
-              for (
-                var row = 0;
-                row < (items.length + columns - 1) ~/ columns;
-                row++
-              ) ...[
-                if (row > 0) const SizedBox(height: 14),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    for (var col = 0; col < columns; col++) ...[
-                      if (col > 0) const SizedBox(width: 14),
-                      Expanded(
-                        child: row * columns + col < items.length
-                            ? _tabletCard(context, items[row * columns + col])
-                            : const SizedBox.shrink(),
-                      ),
-                    ],
-                  ],
-                ),
-              ],
+              FixedColumnGrid(
+                columns: columns,
+                columnGap: 14,
+                rowGap: 14,
+                itemCount: items.length,
+                itemBuilder: (context, index) =>
+                    _tabletCard(context, items[index]),
+              ),
             const SizedBox(height: 24),
             Text(
               store.t('scheduleNote'),
@@ -1035,67 +986,7 @@ class _ScheduleContentState extends State<ScheduleContent> {
     );
   }
 
-  Widget _compactRow(BuildContext context, Anime anime) {
-    final textScaler = MediaQuery.textScalerOf(context);
-    final timeMinWidth = math.max(44.0, textScaler.scale(38.0));
-    return Semantics(
-      button: true,
-      label: [
-        if (anime.updateTime != null && anime.updateTime!.isNotEmpty)
-          anime.updateTime!,
-        anime.title,
-        if (anime.episodeLabel != null && anime.episodeLabel!.isNotEmpty)
-          anime.episodeLabel!,
-      ].join(', '),
-      excludeSemantics: true,
-      child: PressableSurface(
-        pressedScale: 0.985,
-        onTap: () => widget.openDetail(anime),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 14),
-          child: Row(
-            children: [
-              ConstrainedBox(
-                constraints: BoxConstraints(minWidth: timeMinWidth),
-                child: Text(
-                  anime.updateTime ?? '',
-                  maxLines: 1,
-                  style: TextStyle(fontSize: 12, color: secondary(context)),
-                ),
-              ),
-              const SizedBox(width: 12),
-              ClipRSuperellipse(
-                borderRadius: BorderRadius.circular(BahaRadius.thumb),
-                child: Artwork(anime.cover, width: 88, height: 58),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      anime.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      anime.episodeLabel ?? '',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, color: secondary(context)),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _tabletCard(BuildContext context, Anime anime) => Semantics(
+  Widget _scheduleTile(Anime anime, Widget child) => Semantics(
     button: true,
     label: [
       if (anime.updateTime != null && anime.updateTime!.isNotEmpty)
@@ -1108,58 +999,111 @@ class _ScheduleContentState extends State<ScheduleContent> {
     child: PressableSurface(
       pressedScale: 0.985,
       onTap: () => widget.openDetail(anime),
-      child: Container(
-        padding: const EdgeInsets.all(14),
-        decoration: bahaCardDecoration(
-          context,
-          borderRadius: BahaRadius.tile,
-          tintAlpha: .055,
-        ),
+      child: child,
+    ),
+  );
+
+  Widget _compactRow(BuildContext context, Anime anime) {
+    final textScaler = MediaQuery.textScalerOf(context);
+    final timeMinWidth = math.max(44.0, textScaler.scale(38.0));
+    return _scheduleTile(
+      anime,
+      Padding(
+        padding: const EdgeInsets.symmetric(vertical: 14),
         child: Row(
           children: [
+            ConstrainedBox(
+              constraints: BoxConstraints(minWidth: timeMinWidth),
+              child: Text(
+                anime.updateTime ?? '',
+                maxLines: 1,
+                style: TextStyle(fontSize: 12, color: secondary(context)),
+              ),
+            ),
+            const SizedBox(width: 12),
             ClipRSuperellipse(
               borderRadius: BorderRadius.circular(BahaRadius.thumb),
-              child: Artwork(anime.cover, width: 104, height: 64),
+              child: Artwork(anime.cover, width: 88, height: 58),
             ),
             const SizedBox(width: 14),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (anime.updateTime != null && anime.updateTime!.isNotEmpty)
-                    Text(
-                      anime.updateTime!,
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w600,
-                        color: brandBlue,
-                      ),
-                    ),
-                  const SizedBox(height: 4),
                   Text(
                     anime.title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                    ),
                   ),
-                  if (anime.episodeLabel != null &&
-                      anime.episodeLabel!.isNotEmpty) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      anime.episodeLabel!,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, color: secondary(context)),
-                    ),
-                  ],
+                  const SizedBox(height: 4),
+                  Text(
+                    anime.episodeLabel ?? '',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, color: secondary(context)),
+                  ),
                 ],
               ),
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _tabletCard(BuildContext context, Anime anime) => _scheduleTile(
+    anime,
+    Container(
+      padding: const EdgeInsets.all(14),
+      decoration: bahaCardDecoration(
+        context,
+        borderRadius: BahaRadius.tile,
+        tintAlpha: .055,
+      ),
+      child: Row(
+        children: [
+          ClipRSuperellipse(
+            borderRadius: BorderRadius.circular(BahaRadius.thumb),
+            child: Artwork(anime.cover, width: 104, height: 64),
+          ),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (anime.updateTime != null && anime.updateTime!.isNotEmpty)
+                  Text(
+                    anime.updateTime!,
+                    style: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: brandBlue,
+                    ),
+                  ),
+                const SizedBox(height: 4),
+                Text(
+                  anime.title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                if (anime.episodeLabel != null &&
+                    anime.episodeLabel!.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  Text(
+                    anime.episodeLabel!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 11, color: secondary(context)),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
       ),
     ),
   );

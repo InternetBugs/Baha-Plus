@@ -1,79 +1,11 @@
 import 'dart:math' as math;
-import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import 'chrome.dart';
 import 'release_notes_view.dart';
 
-const _lightAlertShadow = [
-  BoxShadow(color: Color(0x14000000), blurRadius: 1, spreadRadius: 0.5),
-  BoxShadow(color: Color(0x1E000000), blurRadius: 36, offset: Offset(0, 14)),
-  BoxShadow(color: Color(0x0C000000), blurRadius: 10, offset: Offset(0, 3)),
-];
-
 const _alertOpenCurve = Cubic(0.22, 1.08, 0.36, 1.0);
-
-/// Optical settings calibrated for an iOS 26 floating Liquid Glass alert.
-LiquidGlassSettings glassAlertSettings(BuildContext context) {
-  final dark = Theme.of(context).brightness == Brightness.dark;
-  final effectiveQuality = resolveGlassAlertQuality(context);
-  final useNativeFrost =
-      ui.ImageFilter.isShaderFilterSupported &&
-      effectiveQuality == GlassQuality.premium;
-
-  if (useNativeFrost) {
-    return dark
-        ? LiquidGlassSettings.ios27Dark.copyWith(
-            glassColor: const Color(0x2CFFFFFF),
-            frost: 18,
-            frostOpacity: .86,
-            bodyShade: .34,
-          )
-        : LiquidGlassSettings.ios27Light.copyWith(
-            glassColor: const Color(0x98F8F8FA),
-            frost: 18,
-            frostOpacity: .78,
-            shadow: _lightAlertShadow,
-          );
-  }
-
-  return dark
-      ? const LiquidGlassSettings(
-          glassColor: Color(0xAD222228),
-          backerColor: Color(0x22101014),
-          blur: 18,
-          thickness: 22,
-          saturation: 1.45,
-          lightIntensity: .7,
-          ambientStrength: .22,
-          refractiveIndex: 1.2,
-          chromaticAberration: 0,
-          shadowElevation: 0,
-        )
-      : const LiquidGlassSettings(
-          glassColor: Color(0xB8FAFAFD),
-          blur: 18,
-          thickness: 22,
-          saturation: 1.75,
-          lightIntensity: .9,
-          ambientStrength: .35,
-          refractiveIndex: 1.22,
-          chromaticAberration: 0,
-          shadow: _lightAlertShadow,
-        );
-}
-
-/// Resolves the active glass quality tier from the app's glass theme or
-/// adaptive scope so alerts follow the user's three-tier glass setting.
-GlassQuality resolveGlassAlertQuality(BuildContext context) {
-  final adaptiveQuality = GlassAdaptiveScopeData.maybeOf(
-    context,
-  )?.effectiveQuality;
-  final themeQuality = GlassThemeData.of(context).qualityFor(context);
-  return adaptiveQuality ?? themeQuality ?? GlassQuality.standard;
-}
 
 /// Action descriptor for a capsule pill button in an iOS 26 Liquid Glass alert.
 class GlassAlertAction {
@@ -143,17 +75,12 @@ Future<T?> showGlassAlertDialog<T>({
   required List<GlassAlertAction> Function(BuildContext dialogContext)
   actionsBuilder,
   String? message,
-  bool compactWidth = true,
-  Key? dialogKey,
-  Key surfaceKey = const ValueKey('glass-alert-surface'),
 }) => showGlassAlertRoute<T>(
   context: context,
   builder: (dialogContext) => GlassAlert(
-    key: dialogKey,
-    surfaceKey: surfaceKey,
     title: title,
     message: message,
-    compactWidth: compactWidth,
+    compactWidth: true,
     actions: actionsBuilder(dialogContext),
   ),
 );
@@ -164,18 +91,12 @@ Future<void> showGlassMessageDialog({
   required String title,
   required String message,
   required String closeLabel,
-  Key? dialogKey,
-  Key? actionKey,
-  Key surfaceKey = const ValueKey('glass-alert-surface'),
 }) => showGlassAlertDialog<void>(
   context: context,
-  dialogKey: dialogKey,
-  surfaceKey: surfaceKey,
   title: title,
   message: message,
   actionsBuilder: (dialogContext) => [
     GlassAlertAction(
-      key: actionKey,
       label: closeLabel,
       autofocus: true,
       onPressed: () => Navigator.pop(dialogContext),
@@ -191,25 +112,17 @@ Future<bool?> showGlassConfirmDialog({
   required String cancelLabel,
   required String confirmLabel,
   bool destructive = false,
-  Key? dialogKey,
-  Key? cancelKey,
-  Key? confirmKey,
-  Key surfaceKey = const ValueKey('glass-alert-surface'),
 }) => showGlassAlertDialog<bool>(
   context: context,
-  dialogKey: dialogKey,
-  surfaceKey: surfaceKey,
   title: title,
   message: message,
   actionsBuilder: (dialogContext) => [
     GlassAlertAction(
-      key: cancelKey,
       label: cancelLabel,
       autofocus: destructive,
       onPressed: () => Navigator.pop(dialogContext, false),
     ),
     GlassAlertAction(
-      key: confirmKey,
       label: confirmLabel,
       isPrimary: !destructive,
       isDestructive: destructive,
@@ -297,8 +210,8 @@ class _GlassAlertState extends State<GlassAlert> {
     final textInset = compactHeight ? 18.0 : 22.0;
     final topInset = compactHeight ? 18.0 : 22.0;
 
-    final quality = resolveGlassAlertQuality(context);
-    final settings = glassAlertSettings(context);
+    final quality = resolveGlassQuality(context);
+    final settings = glassAlertSettings(context, quality: quality);
     final shape = LiquidRoundedSuperellipse(borderRadius: outerRadius);
     final largeText = textScaler.scale(16) > 22;
     final useUnifiedBodyScroll =
@@ -331,7 +244,7 @@ class _GlassAlertState extends State<GlassAlert> {
                 fontWeight: FontWeight.w500,
                 height: 1.5,
                 color: muted,
-                fontFeatures: const [ui.FontFeature.tabularFigures()],
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
           ],
@@ -637,9 +550,6 @@ class GlassAlertActionButton extends StatefulWidget {
 }
 
 class _GlassAlertActionButtonState extends State<GlassAlertActionButton> {
-  bool _pressed = false;
-  bool _hovered = false;
-  bool _focused = false;
   FocusHighlightMode _highlightMode = FocusManager.instance.highlightMode;
 
   @override
@@ -661,11 +571,6 @@ class _GlassAlertActionButtonState extends State<GlassAlertActionButton> {
     setState(() => _highlightMode = mode);
   }
 
-  void _setPressed(bool value) {
-    if (_pressed == value) return;
-    setState(() => _pressed = value);
-  }
-
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
@@ -673,76 +578,6 @@ class _GlassAlertActionButtonState extends State<GlassAlertActionButton> {
     final primary = widget.action.isPrimary;
     final destructive = widget.action.isDestructive;
     final prominent = widget.action.isProminent;
-    final showFocusRing =
-        _focused && _highlightMode == FocusHighlightMode.traditional;
-    final capsule = StadiumBorder(
-      side: BorderSide(
-        color: showFocusRing
-            ? (prominent ? Colors.white : brandBlue)
-            : prominent
-            ? const Color(0x3DFFFFFF)
-            : (dark ? const Color(0x26FFFFFF) : const Color(0x66FFFFFF)),
-        width: showFocusRing ? 1.5 : 0.75,
-      ),
-    );
-
-    final Color? solidFill;
-    final Gradient? gradientFill;
-    final Color? shadowColor;
-    if (destructive) {
-      solidFill = null;
-      final top = _pressed
-          ? const Color(0xFFFF6961)
-          : _hovered
-          ? const Color(0xFFFF5950)
-          : const Color(0xFFFF4D43);
-      final bottom = _pressed
-          ? const Color(0xFFFF3B30)
-          : _hovered
-          ? const Color(0xFFF0352A)
-          : const Color(0xFFE52E24);
-      gradientFill = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [top, bottom],
-      );
-      shadowColor = CupertinoColors.systemRed.withValues(
-        alpha: dark ? .34 : .24,
-      );
-    } else if (primary) {
-      solidFill = null;
-      final top = _pressed
-          ? const Color(0xFF2893FF)
-          : _hovered
-          ? const Color(0xFF1E8CFF)
-          : const Color(0xFF1486FF);
-      final bottom = _pressed
-          ? const Color(0xFF0A7AFF)
-          : _hovered
-          ? const Color(0xFF0578FA)
-          : const Color(0xFF0072F2);
-      gradientFill = LinearGradient(
-        begin: Alignment.topCenter,
-        end: Alignment.bottomCenter,
-        colors: [top, bottom],
-      );
-      shadowColor = brandBlue.withValues(alpha: dark ? .32 : .24);
-    } else {
-      gradientFill = null;
-      shadowColor = null;
-      solidFill = dark
-          ? (_pressed
-                ? const Color(0x3BFFFFFF)
-                : _hovered
-                ? const Color(0x2EFFFFFF)
-                : const Color(0x22FFFFFF))
-          : (_pressed
-                ? const Color(0x24000000)
-                : _hovered
-                ? const Color(0x1A000000)
-                : const Color(0x12000000));
-    }
-
     final labelColor = prominent
         ? Colors.white
         : (dark ? Colors.white : const Color(0xFF1C1C1E));
@@ -751,84 +586,127 @@ class _GlassAlertActionButtonState extends State<GlassAlertActionButton> {
       button: true,
       label: widget.action.label,
       onTap: widget.action.onPressed,
-      child: Focus(
+      child: BahaInteractiveRegion(
+        onTap: widget.action.onPressed,
         autofocus: widget.action.autofocus,
-        onFocusChange: (focused) => setState(() => _focused = focused),
-        child: Shortcuts(
-          shortcuts: const {
-            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-          },
-          child: Actions(
-            actions: {
-              ActivateIntent: CallbackAction<ActivateIntent>(
-                onInvoke: (_) {
-                  widget.action.onPressed();
-                  return null;
-                },
+        gestureKey: widget.action.key,
+        excludeGestureSemantics: true,
+        builder: (context, pressed, hovered, focused) {
+          final showFocusRing =
+              focused && _highlightMode == FocusHighlightMode.traditional;
+          final capsule = StadiumBorder(
+            side: BorderSide(
+              color: showFocusRing
+                  ? (prominent ? Colors.white : brandBlue)
+                  : prominent
+                  ? const Color(0x3DFFFFFF)
+                  : (dark ? const Color(0x26FFFFFF) : const Color(0x66FFFFFF)),
+              width: showFocusRing ? 1.5 : 0.75,
+            ),
+          );
+
+          final Color? solidFill;
+          final Gradient? gradientFill;
+          final Color? shadowColor;
+          if (destructive) {
+            solidFill = null;
+            gradientFill = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                pressed
+                    ? const Color(0xFFFF6961)
+                    : hovered
+                    ? const Color(0xFFFF5950)
+                    : const Color(0xFFFF4D43),
+                pressed
+                    ? const Color(0xFFFF3B30)
+                    : hovered
+                    ? const Color(0xFFF0352A)
+                    : const Color(0xFFE52E24),
+              ],
+            );
+            shadowColor = CupertinoColors.systemRed.withValues(
+              alpha: dark ? .34 : .24,
+            );
+          } else if (primary) {
+            solidFill = null;
+            gradientFill = LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                pressed
+                    ? const Color(0xFF2893FF)
+                    : hovered
+                    ? const Color(0xFF1E8CFF)
+                    : const Color(0xFF1486FF),
+                pressed
+                    ? const Color(0xFF0A7AFF)
+                    : hovered
+                    ? const Color(0xFF0578FA)
+                    : const Color(0xFF0072F2),
+              ],
+            );
+            shadowColor = brandBlue.withValues(alpha: dark ? .32 : .24);
+          } else {
+            gradientFill = null;
+            shadowColor = null;
+            solidFill = dark
+                ? (pressed
+                      ? const Color(0x3BFFFFFF)
+                      : hovered
+                      ? const Color(0x2EFFFFFF)
+                      : const Color(0x22FFFFFF))
+                : (pressed
+                      ? const Color(0x24000000)
+                      : hovered
+                      ? const Color(0x1A000000)
+                      : const Color(0x12000000));
+          }
+
+          return AnimatedScale(
+            scale: !reduceMotion && pressed ? 0.97 : 1.0,
+            duration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 120),
+            curve: Curves.easeOutCubic,
+            child: AnimatedContainer(
+              duration: reduceMotion || pressed
+                  ? Duration.zero
+                  : const Duration(milliseconds: 140),
+              curve: Curves.easeOutCubic,
+              constraints: BoxConstraints(minHeight: widget.height),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              decoration: ShapeDecoration(
+                color: solidFill,
+                gradient: gradientFill,
+                shape: capsule,
+                shadows: shadowColor != null
+                    ? [
+                        BoxShadow(
+                          color: shadowColor,
+                          blurRadius: 14,
+                          offset: const Offset(0, 4),
+                        ),
+                      ]
+                    : null,
               ),
-            },
-            child: MouseRegion(
-              cursor: SystemMouseCursors.click,
-              onEnter: (_) => setState(() => _hovered = true),
-              onExit: (_) => setState(() => _hovered = false),
-              child: GestureDetector(
-                key: widget.action.key,
-                behavior: HitTestBehavior.opaque,
-                excludeFromSemantics: true,
-                onTapDown: (_) => _setPressed(true),
-                onTapUp: (_) => _setPressed(false),
-                onTapCancel: () => _setPressed(false),
-                onTap: widget.action.onPressed,
-                child: AnimatedScale(
-                  scale: !reduceMotion && _pressed ? 0.97 : 1.0,
-                  duration: reduceMotion
-                      ? Duration.zero
-                      : const Duration(milliseconds: 120),
-                  curve: Curves.easeOutCubic,
-                  child: AnimatedContainer(
-                    duration: reduceMotion || _pressed
-                        ? Duration.zero
-                        : const Duration(milliseconds: 140),
-                    curve: Curves.easeOutCubic,
-                    constraints: BoxConstraints(minHeight: widget.height),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 14,
-                      vertical: 10,
-                    ),
-                    decoration: ShapeDecoration(
-                      color: solidFill,
-                      gradient: gradientFill,
-                      shape: capsule,
-                      shadows: shadowColor != null
-                          ? [
-                              BoxShadow(
-                                color: shadowColor,
-                                blurRadius: 14,
-                                offset: const Offset(0, 4),
-                              ),
-                            ]
-                          : null,
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      widget.action.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: -0.2,
-                        color: labelColor,
-                      ),
-                    ),
-                  ),
+              alignment: Alignment.center,
+              child: Text(
+                widget.action.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: -0.2,
+                  color: labelColor,
                 ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }

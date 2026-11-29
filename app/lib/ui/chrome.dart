@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:math' as math;
+import 'dart:ui' as ui;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
@@ -7,9 +8,113 @@ import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../core/models.dart';
 import '../data/app_store.dart';
-import 'glass_alert.dart';
 
 const brandBlue = Color(0xff007aff);
+final _numericEpisodeRe = RegExp(r'^\d+(?:\.\d+)?$');
+
+/// Shared numeric episode label formatter used across watch history, player,
+/// and community boards.
+String formatEpisodeNumberLabel(AppStore store, String rawLabel) =>
+    _numericEpisodeRe.hasMatch(rawLabel)
+    ? store.t('episodeNumber').replaceAll('{n}', rawLabel)
+    : rawLabel;
+
+/// Shared Simplified/Traditional weekday labels ordered Sunday (0) to Saturday (6).
+List<String> bahaWeekdayLabels({required bool simplified}) => simplified
+    ? const ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+    : const ['週日', '週一', '週二', '週三', '週四', '週五', '週六'];
+
+/// Resolves the active glass quality tier from the app's adaptive scope or
+/// glass theme so floating surfaces follow the user's three-tier setting.
+GlassQuality resolveGlassQuality(BuildContext context) {
+  final adaptiveQuality = GlassAdaptiveScopeData.maybeOf(
+    context,
+  )?.effectiveQuality;
+  final themeQuality = GlassThemeData.of(context).qualityFor(context);
+  return adaptiveQuality ?? themeQuality ?? GlassQuality.standard;
+}
+
+/// Whether native shader-backed frosted glass is active for floating cards.
+bool usesNativeGlassFrost(BuildContext context, {GlassQuality? quality}) =>
+    ui.ImageFilter.isShaderFilterSupported &&
+    (quality ?? resolveGlassQuality(context)) == GlassQuality.premium;
+
+const _lightAlertShadow = [
+  BoxShadow(color: Color(0x14000000), blurRadius: 1, spreadRadius: 0.5),
+  BoxShadow(color: Color(0x1E000000), blurRadius: 36, offset: Offset(0, 14)),
+  BoxShadow(color: Color(0x0C000000), blurRadius: 10, offset: Offset(0, 3)),
+];
+
+/// Optical settings calibrated for iOS 26 floating Liquid Glass alerts & HUDs.
+LiquidGlassSettings glassAlertSettings(
+  BuildContext context, {
+  GlassQuality? quality,
+}) {
+  final dark = Theme.of(context).brightness == Brightness.dark;
+  if (usesNativeGlassFrost(context, quality: quality)) {
+    return dark
+        ? LiquidGlassSettings.ios27Dark.copyWith(
+            glassColor: const Color(0x2CFFFFFF),
+            frost: 18,
+            frostOpacity: .86,
+            bodyShade: .34,
+          )
+        : LiquidGlassSettings.ios27Light.copyWith(
+            glassColor: const Color(0x98F8F8FA),
+            frost: 18,
+            frostOpacity: .78,
+            shadow: _lightAlertShadow,
+          );
+  }
+
+  return dark
+      ? const LiquidGlassSettings(
+          glassColor: Color(0xAD222228),
+          backerColor: Color(0x22101014),
+          blur: 18,
+          thickness: 22,
+          saturation: 1.45,
+          lightIntensity: .7,
+          ambientStrength: .22,
+          refractiveIndex: 1.2,
+          chromaticAberration: 0,
+          shadowElevation: 0,
+        )
+      : const LiquidGlassSettings(
+          glassColor: Color(0xB8FAFAFD),
+          blur: 18,
+          thickness: 22,
+          saturation: 1.75,
+          lightIntensity: .9,
+          ambientStrength: .35,
+          refractiveIndex: 1.22,
+          chromaticAberration: 0,
+          shadow: _lightAlertShadow,
+        );
+}
+
+GlassIconButton glassBackButton(
+  BuildContext context,
+  AppStore store, {
+  VoidCallback? onPressed,
+}) => GlassIconButton(
+  semanticLabel: store.t('back'),
+  icon: const Icon(CupertinoIcons.chevron_back),
+  onPressed: onPressed ?? () => Navigator.pop(context),
+);
+
+GlassIconButton glassCloseButton(
+  BuildContext context,
+  AppStore store, {
+  VoidCallback? onPressed,
+  Color? iconColor,
+  Key? key,
+}) => GlassIconButton(
+  key: key,
+  semanticLabel: store.t('close'),
+  icon: Icon(CupertinoIcons.xmark, color: iconColor),
+  onPressed: onPressed ?? () => Navigator.pop(context),
+);
 
 /// Platform-native CJK font fallback chain ordered by script so Simplified and
 /// Traditional Chinese render with proper regional glyphs without bundling
@@ -99,9 +204,102 @@ ShapeDecoration bahaCardDecoration(
   );
 }
 
+/// Shared keyboard-focus, Enter/Space activation, pointer-hover, and press
+/// tracking wrapper for custom interactive surfaces.
+class BahaInteractiveRegion extends StatefulWidget {
+  const BahaInteractiveRegion({
+    required this.onTap,
+    required this.builder,
+    this.autofocus = false,
+    this.gestureKey,
+    this.excludeGestureSemantics = false,
+    super.key,
+  });
+
+  final VoidCallback? onTap;
+  final Widget Function(
+    BuildContext context,
+    bool pressed,
+    bool hovered,
+    bool focused,
+  )
+  builder;
+  final bool autofocus;
+  final Key? gestureKey;
+  final bool excludeGestureSemantics;
+
+  @override
+  State<BahaInteractiveRegion> createState() => _BahaInteractiveRegionState();
+}
+
+class _BahaInteractiveRegionState extends State<BahaInteractiveRegion> {
+  bool _pressed = false;
+  bool _hovered = false;
+  bool _focused = false;
+
+  @override
+  void didUpdateWidget(covariant BahaInteractiveRegion oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.onTap == null && (_pressed || _hovered)) {
+      _pressed = false;
+      _hovered = false;
+    }
+  }
+
+  void _setPressed(bool value) {
+    if (_pressed == value) return;
+    setState(() => _pressed = value);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onTap != null;
+    return Focus(
+      autofocus: widget.autofocus,
+      canRequestFocus: enabled,
+      onFocusChange: (focused) {
+        if (_focused != focused) setState(() => _focused = focused);
+      },
+      child: Shortcuts(
+        shortcuts: const {
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+        },
+        child: Actions(
+          actions: {
+            ActivateIntent: CallbackAction<ActivateIntent>(
+              onInvoke: (_) {
+                if (enabled) widget.onTap?.call();
+                return null;
+              },
+            ),
+          },
+          child: MouseRegion(
+            cursor: enabled
+                ? SystemMouseCursors.click
+                : SystemMouseCursors.basic,
+            onEnter: enabled ? (_) => setState(() => _hovered = true) : null,
+            onExit: enabled ? (_) => setState(() => _hovered = false) : null,
+            child: GestureDetector(
+              key: widget.gestureKey,
+              behavior: HitTestBehavior.opaque,
+              excludeFromSemantics: widget.excludeGestureSemantics,
+              onTapDown: enabled ? (_) => _setPressed(true) : null,
+              onTapUp: enabled ? (_) => _setPressed(false) : null,
+              onTapCancel: enabled ? () => _setPressed(false) : null,
+              onTap: widget.onTap,
+              child: widget.builder(context, _pressed, _hovered, _focused),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 /// Tactile press-scale, keyboard focus, and pointer-hover feedback for
 /// interactive cards & rows.
-class PressableSurface extends StatefulWidget {
+class PressableSurface extends StatelessWidget {
   const PressableSurface({
     required this.onTap,
     required this.child,
@@ -114,58 +312,17 @@ class PressableSurface extends StatefulWidget {
   final double pressedScale;
 
   @override
-  State<PressableSurface> createState() => _PressableSurfaceState();
-}
-
-class _PressableSurfaceState extends State<PressableSurface> {
-  bool _pressed = false;
-
-  void _setPressed(bool value) {
-    if (_pressed == value) return;
-    setState(() => _pressed = value);
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final enabled = widget.onTap != null;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    return Focus(
-      canRequestFocus: enabled,
-      child: Shortcuts(
-        shortcuts: const {
-          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-        },
-        child: Actions(
-          actions: {
-            ActivateIntent: CallbackAction<ActivateIntent>(
-              onInvoke: (_) {
-                widget.onTap?.call();
-                return null;
-              },
-            ),
-          },
-          child: MouseRegion(
-            cursor: enabled
-                ? SystemMouseCursors.click
-                : SystemMouseCursors.basic,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTapDown: enabled ? (_) => _setPressed(true) : null,
-              onTapUp: enabled ? (_) => _setPressed(false) : null,
-              onTapCancel: enabled ? () => _setPressed(false) : null,
-              onTap: widget.onTap,
-              child: AnimatedScale(
-                scale: !reduceMotion && _pressed ? widget.pressedScale : 1.0,
-                duration: reduceMotion
-                    ? Duration.zero
-                    : const Duration(milliseconds: 110),
-                curve: Curves.easeOutCubic,
-                child: widget.child,
-              ),
-            ),
-          ),
-        ),
+    return BahaInteractiveRegion(
+      onTap: onTap,
+      builder: (context, pressed, _, _) => AnimatedScale(
+        scale: !reduceMotion && pressed ? pressedScale : 1.0,
+        duration: reduceMotion
+            ? Duration.zero
+            : const Duration(milliseconds: 110),
+        curve: Curves.easeOutCubic,
+        child: child,
       ),
     );
   }
@@ -612,6 +769,53 @@ class AccountAvatar extends StatelessWidget {
   }
 }
 
+class CircularAvatarImage extends StatelessWidget {
+  const CircularAvatarImage({
+    required this.url,
+    required this.size,
+    this.imageKey,
+    this.maxCacheDimension = 256,
+    super.key,
+  });
+
+  final String? url;
+  final double size;
+  final Key? imageKey;
+  final int maxCacheDimension;
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Icon(
+      CupertinoIcons.person_crop_circle_fill,
+      size: size,
+      color: secondary(context),
+    );
+    final source = url;
+    if (source == null) return fallback;
+    final cacheSize = (size * MediaQuery.devicePixelRatioOf(context))
+        .ceil()
+        .clamp(32, maxCacheDimension);
+    return ClipOval(
+      child: Image(
+        image: CachedNetworkImageProvider(
+          source,
+          maxWidth: cacheSize,
+          maxHeight: cacheSize,
+        ),
+        key: imageKey,
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        gaplessPlayback: true,
+        excludeFromSemantics: true,
+        loadingBuilder: (context, child, progress) =>
+            progress == null ? child : fallback,
+        errorBuilder: (context, error, stack) => fallback,
+      ),
+    );
+  }
+}
+
 class AccountPortrait extends StatelessWidget {
   const AccountPortrait({
     required this.profile,
@@ -624,34 +828,144 @@ class AccountPortrait extends StatelessWidget {
   final double size;
 
   @override
+  Widget build(BuildContext context) => CircularAvatarImage(
+    url: profile?.avatar,
+    size: size,
+    imageKey: profile == null ? null : ValueKey((profile!.id, cacheVersion)),
+  );
+}
+
+/// Label/value work-metadata list shared by DetailPage and PlayerPage.
+class AnimeMetadataSection extends StatelessWidget {
+  const AnimeMetadataSection({
+    required this.title,
+    required this.items,
+    super.key,
+  });
+
+  final String title;
+  final List<Metadata> items;
+
+  @override
   Widget build(BuildContext context) {
-    final fallback = Icon(
-      CupertinoIcons.person_crop_circle_fill,
-      size: size,
-      color: secondary(context),
+    final labelWidth = MediaQuery.textScalerOf(
+      context,
+    ).scale(78.0).clamp(90.0, 140.0);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SectionHeading(title),
+        const SizedBox(height: 14),
+        for (final item in items)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                SizedBox(
+                  width: labelWidth,
+                  child: Text(
+                    item.label,
+                    style: TextStyle(color: secondary(context), fontSize: 13),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    item.value,
+                    style: const TextStyle(fontSize: 13, height: 1.5),
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
     );
-    final avatar = profile?.avatar;
-    if (avatar == null) return fallback;
-    final cacheSize = (size * MediaQuery.devicePixelRatioOf(context))
-        .ceil()
-        .clamp(32, 256);
-    return ClipOval(
-      child: Image(
-        image: CachedNetworkImageProvider(
-          avatar,
-          maxWidth: cacheSize,
-          maxHeight: cacheSize,
+  }
+}
+
+/// Inline status text with a compact Liquid Glass retry pill.
+class InlineRetryMessage extends StatelessWidget {
+  const InlineRetryMessage({
+    required this.message,
+    required this.retryLabel,
+    required this.onRetry,
+    this.padding = EdgeInsets.zero,
+    this.pillHeight = 42,
+    this.pillMinWidth,
+    super.key,
+  });
+
+  final String message;
+  final String retryLabel;
+  final VoidCallback onRetry;
+  final EdgeInsetsGeometry padding;
+  final double pillHeight;
+  final double? pillMinWidth;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: padding,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          message,
+          style: TextStyle(color: secondary(context), height: 1.6),
         ),
-        key: ValueKey((profile!.id, cacheVersion)),
-        width: size,
-        height: size,
-        fit: BoxFit.cover,
-        gaplessPlayback: true,
-        excludeFromSemantics: true,
-        loadingBuilder: (context, child, progress) =>
-            progress == null ? child : fallback,
-        errorBuilder: (context, error, stack) => fallback,
-      ),
+        const SizedBox(height: 12),
+        GlassActionPill(
+          label: retryLabel,
+          height: pillHeight,
+          minWidth: pillMinWidth,
+          onTap: onRetry,
+        ),
+      ],
+    ),
+  );
+}
+
+/// Non-scrolling fixed-column grid rendered as rows of equal-width columns.
+class FixedColumnGrid extends StatelessWidget {
+  const FixedColumnGrid({
+    required this.columns,
+    required this.itemCount,
+    required this.itemBuilder,
+    this.columnGap = 14,
+    this.rowGap = 18,
+    this.crossAxisAlignment = CrossAxisAlignment.start,
+    super.key,
+  });
+
+  final int columns;
+  final int itemCount;
+  final IndexedWidgetBuilder itemBuilder;
+  final double columnGap;
+  final double rowGap;
+  final CrossAxisAlignment crossAxisAlignment;
+
+  @override
+  Widget build(BuildContext context) {
+    final rows = (itemCount / columns).ceil();
+    return Column(
+      children: [
+        for (var row = 0; row < rows; row++) ...[
+          if (row > 0) SizedBox(height: rowGap),
+          Row(
+            crossAxisAlignment: crossAxisAlignment,
+            children: [
+              for (var col = 0; col < columns; col++) ...[
+                if (col > 0) SizedBox(width: columnGap),
+                Expanded(
+                  child: row * columns + col < itemCount
+                      ? itemBuilder(context, row * columns + col)
+                      : const SizedBox.shrink(),
+                ),
+              ],
+            ],
+          ),
+        ],
+      ],
     );
   }
 }
@@ -873,10 +1187,9 @@ class GlassActionPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final textScaler = MediaQuery.textScalerOf(context);
-    final effectiveHeight = math.max(
-      height,
-      (textScaler.scale(fontSize) + 22).clamp(height, 64.0),
-    );
+    final effectiveHeight = (textScaler.scale(fontSize) + 22)
+        .clamp(height, math.max(height, 64.0))
+        .toDouble();
     final fg = foregroundColor ?? brandBlue;
     final hPad = horizontalPadding ?? (width == null ? 18.0 : 12.0);
     final content = Padding(
@@ -929,8 +1242,34 @@ class GlassActionPill extends StatelessWidget {
   }
 }
 
+const episodeGridChipHeight = 40.0;
+const episodeGridSpacing = 10.0;
+
+void scheduleScrollToCurrentEpisode({
+  required ScrollController? Function() controller,
+  required bool Function() mounted,
+  required List<Episode> episodes,
+  required String? currentId,
+  required int columns,
+}) {
+  if (currentId == null) return;
+  final index = episodes.indexWhere((ep) => ep.id == currentId);
+  if (index < columns) return;
+  WidgetsBinding.instance.addPostFrameCallback((_) {
+    final current = controller();
+    if (!mounted() || current == null || !current.hasClients) return;
+    final row = index ~/ columns;
+    final target = math.max(
+      0.0,
+      (row - 1) * (episodeGridChipHeight + episodeGridSpacing),
+    );
+    final maxExtent = current.position.maxScrollExtent;
+    if (maxExtent > 0) current.jumpTo(target.clamp(0.0, maxExtent));
+  });
+}
+
 /// Shared continuous-superellipse episode chip used across Detail and Player.
-class EpisodeChipButton extends StatefulWidget {
+class EpisodeChipButton extends StatelessWidget {
   const EpisodeChipButton({
     required this.label,
     required this.onTap,
@@ -943,120 +1282,70 @@ class EpisodeChipButton extends StatefulWidget {
   final bool selected;
 
   @override
-  State<EpisodeChipButton> createState() => _EpisodeChipButtonState();
-}
-
-class _EpisodeChipButtonState extends State<EpisodeChipButton> {
-  bool _pressed = false;
-
-  @override
-  void didUpdateWidget(covariant EpisodeChipButton oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.onTap == null && _pressed) _pressed = false;
-  }
-
-  @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final reduceMotion = MediaQuery.disableAnimationsOf(context);
-    final enabled = widget.onTap != null;
-    final fill = widget.selected
-        ? (_pressed ? brandBlue.withValues(alpha: .84) : brandBlue)
-        : _pressed
-        ? (dark ? const Color(0x28ffffff) : const Color(0x1a000000))
-        : secondary(context).withValues(alpha: .08);
+    final enabled = onTap != null;
     final shape = RoundedSuperellipseBorder(
       borderRadius: BorderRadius.circular(BahaRadius.chip),
-      side: widget.selected
+      side: selected
           ? const BorderSide(color: Color(0x33ffffff), width: 0.5)
           : BorderSide.none,
     );
     return Semantics(
       button: true,
-      selected: widget.selected,
+      selected: selected,
       enabled: enabled,
-      label: widget.label,
-      onTap: enabled ? widget.onTap : null,
-      child: Focus(
-        canRequestFocus: enabled,
-        child: Shortcuts(
-          shortcuts: const {
-            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-          },
-          child: Actions(
-            actions: {
-              ActivateIntent: CallbackAction<ActivateIntent>(
-                onInvoke: (_) {
-                  if (enabled) widget.onTap?.call();
-                  return null;
-                },
+      label: label,
+      onTap: enabled ? onTap : null,
+      child: BahaInteractiveRegion(
+        onTap: onTap,
+        excludeGestureSemantics: true,
+        builder: (context, pressed, _, _) {
+          final fill = selected
+              ? (pressed ? brandBlue.withValues(alpha: .84) : brandBlue)
+              : pressed
+              ? (dark ? const Color(0x28ffffff) : const Color(0x1a000000))
+              : secondary(context).withValues(alpha: .08);
+          return AnimatedScale(
+            scale: !reduceMotion && pressed ? 0.96 : 1.0,
+            duration: reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 110),
+            curve: Curves.easeOutCubic,
+            child: AnimatedContainer(
+              duration: reduceMotion || pressed
+                  ? Duration.zero
+                  : const Duration(milliseconds: 140),
+              curve: Curves.easeOutCubic,
+              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+              decoration: ShapeDecoration(
+                color: fill,
+                shape: shape,
+                shadows: selected
+                    ? [
+                        BoxShadow(
+                          color: brandBlue.withValues(alpha: dark ? .32 : .22),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                        ),
+                      ]
+                    : null,
               ),
-            },
-            child: MouseRegion(
-              cursor: enabled
-                  ? SystemMouseCursors.click
-                  : SystemMouseCursors.basic,
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                excludeFromSemantics: true,
-                onTapDown: enabled
-                    ? (_) => setState(() => _pressed = true)
-                    : null,
-                onTapUp: enabled
-                    ? (_) => setState(() => _pressed = false)
-                    : null,
-                onTapCancel: enabled
-                    ? () => setState(() => _pressed = false)
-                    : null,
-                onTap: enabled ? widget.onTap : null,
-                child: AnimatedScale(
-                  scale: !reduceMotion && _pressed ? 0.96 : 1.0,
-                  duration: reduceMotion
-                      ? Duration.zero
-                      : const Duration(milliseconds: 110),
-                  curve: Curves.easeOutCubic,
-                  child: AnimatedContainer(
-                    duration: reduceMotion || _pressed
-                        ? Duration.zero
-                        : const Duration(milliseconds: 140),
-                    curve: Curves.easeOutCubic,
-                    padding: const EdgeInsets.symmetric(
-                      vertical: 12,
-                      horizontal: 4,
-                    ),
-                    decoration: ShapeDecoration(
-                      color: fill,
-                      shape: shape,
-                      shadows: widget.selected
-                          ? [
-                              BoxShadow(
-                                color: brandBlue.withValues(
-                                  alpha: dark ? .32 : .22,
-                                ),
-                                blurRadius: 12,
-                                offset: const Offset(0, 4),
-                              ),
-                            ]
-                          : null,
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      widget.label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        color: widget.selected ? Colors.white : brandBlue,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
+              alignment: Alignment.center,
+              child: Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  color: selected ? Colors.white : brandBlue,
+                  fontWeight: FontWeight.w600,
                 ),
               ),
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }

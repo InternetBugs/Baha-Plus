@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:http/http.dart' as http;
 
@@ -13,14 +14,12 @@ class RetryingHttpClientPool {
   RetryingHttpClientPool({
     http.Client? client,
     http.Client Function()? clientFactory,
-    this.closeInjectedClient = true,
   }) : _factory = clientFactory ?? http.Client.new,
        _ownsClient = client == null,
        _current = _ClientSlot(client ?? (clientFactory ?? http.Client.new)()) {
     _clients.add(_current);
   }
 
-  final bool closeInjectedClient;
   final bool _ownsClient;
   final http.Client Function() _factory;
   _ClientSlot _current;
@@ -38,10 +37,11 @@ class RetryingHttpClientPool {
   Future<T> run<T>(
     Future<T> Function(http.Client client, Future<void> abort, int attempt)
     send, {
-    required Duration timeout,
+    Duration? timeout,
     int maxRetries = 0,
     Future<void>? cancel,
     Duration? Function(Object error, int attempt)? retryAfter,
+    bool Function(Object error)? shouldRotate,
   }) async {
     if (_disposed) throw const HttpPoolCancelled(disposed: true);
     final stop = Completer<void>();
@@ -65,7 +65,7 @@ class RetryingHttpClientPool {
           if (attempt >= maxRetries) rethrow;
           final delay = retryAfter?.call(error, attempt);
           if (delay == null) rethrow;
-          if (isTransportError(error)) _rotate(slot);
+          if ((shouldRotate ?? isTransportError)(error)) _rotate(slot);
           await _waitRetry(delay, stop.future);
         }
       }
@@ -80,12 +80,12 @@ class RetryingHttpClientPool {
     Future<T> Function(http.Client, Future<void>, int) send,
     Future<void> stop,
     int attempt,
-    Duration timeout,
+    Duration? timeout,
   ) async {
     final abort = Completer<void>();
     slot.active++;
     try {
-      return await Future.any([
+      final work = Future.any([
         Future<T>.microtask(() {
           if (abort.isCompleted) throw HttpPoolCancelled(disposed: _disposed);
           return send(slot.client, abort.future, attempt);
@@ -94,7 +94,8 @@ class RetryingHttpClientPool {
           _complete(abort);
           throw HttpPoolCancelled(disposed: _disposed);
         }),
-      ]).timeout(timeout);
+      ]);
+      return await (timeout == null ? work : work.timeout(timeout));
     } finally {
       _complete(abort);
       slot.active--;
@@ -138,7 +139,7 @@ class RetryingHttpClientPool {
     _disposed = true;
     abortAll();
     for (final slot in _clients) {
-      if (_ownsClient || closeInjectedClient) slot.client.close();
+      slot.client.close();
     }
     _clients.clear();
   }
@@ -158,3 +159,28 @@ class _ClientSlot {
 
 Future<void> cancelResponse(http.StreamedResponse response) =>
     response.stream.listen((_) {}, onError: (Object _) {}).cancel();
+
+Future<Uint8List> readBoundedBytes(
+  http.StreamedResponse response, {
+  required int maxBytes,
+  required Object Function() onTooLarge,
+  bool Function()? isAborted,
+  Object Function()? onAborted,
+}) async {
+  if ((response.contentLength ?? 0) > maxBytes) {
+    await cancelResponse(response);
+    throw onTooLarge();
+  }
+  final bytes = BytesBuilder(copy: false);
+  await for (final chunk in response.stream) {
+    if (isAborted?.call() == true) throw onAborted!();
+    if (bytes.length + chunk.length > maxBytes) throw onTooLarge();
+    bytes.add(chunk);
+  }
+  return bytes.takeBytes();
+}
+
+bool containsCloudflareChallenge(String body, {bool includeForm = false}) =>
+    body.contains('challenge-platform') ||
+    body.contains('cf-chl-') ||
+    (includeForm && body.contains('id="challenge-form"'));

@@ -9,6 +9,31 @@ import 'native_download_speed.dart';
 import 'native_hls_cache.dart';
 
 class NativePlaybackSource {
+  static const validRates = [.5, .75, 1.0, 1.25, 1.5, 1.75, 2.0];
+
+  NativePlaybackSource({
+    required this.master,
+    Map<int, Uri> variants = const {},
+    required this.position,
+    required this.duration,
+    required this.rate,
+    required this.paused,
+    required this.muted,
+    Map<Uri, String> seededPlaylists = const {},
+  }) : variants = Map.unmodifiable(variants),
+       seededPlaylists = Map.unmodifiable(seededPlaylists) {
+    validateMediaOrigin(master);
+    if (this.variants.length > 20 ||
+        this.variants.entries.any((entry) {
+          if (entry.key < 144 || entry.key > 4320) return true;
+          validateMediaOrigin(entry.value);
+          return false;
+        })) {
+      throw const FormatException('Invalid native playback source');
+    }
+    _validateTimeline();
+  }
+
   NativePlaybackSource.fromJson(
     Json json, {
     Map<Uri, String> seededPlaylists = const {},
@@ -20,15 +45,17 @@ class NativePlaybackSource {
        paused = json['paused'] as bool,
        muted = json['muted'] as bool,
        seededPlaylists = Map.unmodifiable(seededPlaylists) {
-    if (variants.length > 20 ||
-        variants.keys.any((height) => height < 144 || height > 4320) ||
-        !position.isFinite ||
+    _validateTimeline();
+  }
+
+  void _validateTimeline() {
+    if (!position.isFinite ||
         !duration.isFinite ||
         position < 0 ||
         duration <= 0 ||
         duration > 172800 ||
         position > duration + 1 ||
-        !const [.5, .75, 1, 1.25, 1.5, 1.75, 2].contains(rate)) {
+        !validRates.contains(rate)) {
       throw const FormatException('Invalid native playback source');
     }
   }
@@ -57,19 +84,24 @@ class NativePlaybackSource {
     return Map.unmodifiable(result);
   }
 
-  static Uri mediaUri(dynamic raw) {
-    if (raw is! String || raw.length > 4096) {
-      throw const FormatException('Invalid media URL');
-    }
-    final uri = Uri.parse(raw);
+  static void validateMediaOrigin(Uri uri, {bool requireM3u8 = true}) {
     if (uri.scheme != 'https' ||
         uri.host != 'bahamut.akamaized.net' ||
         uri.userInfo.isNotEmpty ||
         uri.hasFragment ||
         (uri.hasPort && uri.port != 443) ||
-        !uri.path.toLowerCase().endsWith('.m3u8')) {
+        uri.toString().length > 4096 ||
+        (requireM3u8 && !uri.path.toLowerCase().endsWith('.m3u8'))) {
       throw const FormatException('Invalid media origin');
     }
+  }
+
+  static Uri mediaUri(dynamic raw) {
+    if (raw is! String || raw.length > 4096) {
+      throw const FormatException('Invalid media URL');
+    }
+    final uri = Uri.parse(raw);
+    validateMediaOrigin(uri);
     return uri;
   }
 }
@@ -189,7 +221,6 @@ class NativePlayback extends ChangeNotifier {
   bool get active => _active && !_disposed;
   int get seekRevision => _seekRevision;
   Future<void> get released => _released;
-  int get quality => _quality;
   double get duration {
     final value = video?.value;
     return value?.isInitialized == true
@@ -287,7 +318,6 @@ class NativePlayback extends ChangeNotifier {
       qualities: _qualities,
       quality: _quality,
       hasDanmaku: true,
-      danmaku: true,
     );
     _cachedState = built;
     _cachedVideoValue = value;
@@ -704,7 +734,7 @@ class NativePlayback extends ChangeNotifier {
           _lastVideoPosition = current.value.position;
         }
       case 'rate':
-        if (!const [.5, .75, 1, 1.25, 1.5, 1.75, 2].contains(value)) {
+        if (!NativePlaybackSource.validRates.contains(value)) {
           return false;
         }
         await current.setPlaybackSpeed(value!);

@@ -8,7 +8,10 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 import 'package:path_provider/path_provider.dart';
 
+import '../core/models.dart';
 import '../core/playback_state.dart';
+import 'http_pool.dart';
+import 'native_playback.dart';
 
 enum _Kind { playlist, segment, key, initialization }
 
@@ -59,21 +62,6 @@ class _Resource {
   }
 }
 
-class _HlsCachePool {
-  _HlsCachePool(this.client);
-  final http.Client client;
-  int inFlight = 0;
-  bool retired = false;
-  bool closed = false;
-
-  void closeIfUnused() {
-    if (!closed && retired && inFlight == 0) {
-      closed = true;
-      client.close();
-    }
-  }
-}
-
 class _TransientMediaError implements Exception {
   const _TransientMediaError(this.reason, {this.isTimeout = false});
   final String reason;
@@ -96,23 +84,15 @@ class NativeHlsCache {
     http.Client Function()? clientFactory,
     Future<Directory> Function()? createDirectory,
   }) : _headers = Map.unmodifiable(headers),
-       _ownsClient = client == null,
-       _clientFactory = clientFactory ?? http.Client.new,
-       _pool = _HlsCachePool(
-         client ?? (clientFactory?.call() ?? http.Client()),
+       _pool = RetryingHttpClientPool(
+         client: client,
+         clientFactory: clientFactory,
        ),
-       _createDirectory = createDirectory ?? _temporaryDirectory {
-    _pools.add(_pool);
-  }
+       _createDirectory = createDirectory ?? _temporaryDirectory;
 
   final Map<String, String> _headers;
-  final bool _ownsClient;
-  final http.Client Function() _clientFactory;
   final Duration retryDelay;
-  _HlsCachePool _pool;
-  final _pools = <_HlsCachePool>{};
-  final _waits = <Completer<void>>{};
-  final _aborts = <Completer<void>>{};
+  final RetryingHttpClientPool _pool;
   final Future<Directory> Function() _createDirectory;
   final void Function()? onChanged;
 
@@ -123,10 +103,7 @@ class NativeHlsCache {
   final _resources = <String, _Resource>{};
   final _byId = <int, _Resource>{};
   final _lru = <_Resource>{};
-  final _token = List.generate(
-    24,
-    (_) => Random.secure().nextInt(256).toRadixString(16).padLeft(2, '0'),
-  ).join();
+  final _token = OfficialSite.randomHexToken(24);
   HttpServer? _server;
   Directory? _directory;
   Future<void>? _starting, _closing;
@@ -220,16 +197,8 @@ class NativeHlsCache {
     if (resource.memory == null) resource.seededPlaylist = body;
   }
 
-  static void _validate(Uri uri) {
-    if (uri.scheme != 'https' ||
-        uri.host != 'bahamut.akamaized.net' ||
-        uri.userInfo.isNotEmpty ||
-        uri.hasFragment ||
-        (uri.hasPort && uri.port != 443) ||
-        uri.toString().length > 4096) {
-      throw const FormatException('Invalid cached media origin');
-    }
-  }
+  static void _validate(Uri uri) =>
+      NativePlaybackSource.validateMediaOrigin(uri, requireM3u8: false);
 
   _Resource _register(Uri uri, _Kind kind, [_Bytes? bytes]) {
     _validate(uri);
@@ -431,79 +400,28 @@ class NativeHlsCache {
     }
   }
 
-  void _rotateClient() {
-    if (!_ownsClient || _closed) return;
-    final previous = _pool;
-    previous.retired = true;
-    previous.closeIfUnused();
-    if (previous.closed) _pools.remove(previous);
-    _pool = _HlsCachePool(_clientFactory());
-    _pools.add(_pool);
-  }
-
-  Future<void> _waitRetry(Duration delay) async {
-    final wake = Completer<void>();
-    _waits.add(wake);
-    final timer = Timer(delay, () {
-      if (!wake.isCompleted) wake.complete();
-    });
-    try {
-      await wake.future;
-    } finally {
-      timer.cancel();
-      _waits.remove(wake);
-    }
-  }
-
   Future<Uint8List> _download(_Resource resource) async {
-    for (var attempt = 0; ; attempt++) {
-      if (_closed) throw const FormatException('Media cache is closed');
-      try {
-        return await _downloadOnce(
-          resource,
-          persistentConnection: attempt == 0,
-        );
-      } on _TransientMediaError catch (error) {
-        final maxRetries = error.isTimeout ? 1 : 2;
-        if (_closed || attempt >= maxRetries) rethrow;
-        _rotateClient();
-        final delay = retryDelay * (attempt == 0 ? 1 : 2);
-        if (delay > Duration.zero) {
-          await _waitRetry(delay);
-        }
-      }
-    }
-  }
-
-  Future<Uint8List> _downloadOnce(
-    _Resource resource, {
-    required bool persistentConnection,
-  }) async {
-    final abort = Completer<void>();
-    _aborts.add(abort);
-    final pool = _pool;
-    pool.inFlight++;
     try {
-      return await Future.any([
-        _transfer(resource, pool, abort.future, persistentConnection),
-        abort.future.then<Uint8List>((_) {
-          throw const FormatException('Media cache is closed');
-        }),
-      ]);
-    } finally {
-      _aborts.remove(abort);
-      if (!abort.isCompleted) abort.complete();
-      pool.inFlight--;
-      if (_ownsClient) {
-        pool.closeIfUnused();
-        if (pool.closed) _pools.remove(pool);
-      }
+      return await _pool.run(
+        (client, abort, attempt) =>
+            _transfer(resource, client, abort, attempt == 0),
+        maxRetries: 2,
+        shouldRotate: (_) => true,
+        retryAfter: (error, attempt) {
+          if (_closed || error is! _TransientMediaError) return null;
+          final maxRetries = error.isTimeout ? 1 : 2;
+          if (attempt >= maxRetries) return null;
+          return retryDelay * (attempt == 0 ? 1 : 2);
+        },
+      );
+    } on HttpPoolCancelled {
+      throw const FormatException('Media cache is closed');
     }
   }
 
   Future<Uint8List> _transfer(
     _Resource resource,
-    _HlsCachePool pool,
+    http.Client client,
     Future<void> abort,
     bool persistentConnection,
   ) async {
@@ -519,9 +437,7 @@ class NativeHlsCache {
     }
     final http.StreamedResponse response;
     try {
-      response = await pool.client
-          .send(request)
-          .timeout(const Duration(seconds: 20));
+      response = await client.send(request).timeout(const Duration(seconds: 20));
     } on TimeoutException {
       throw const _TransientMediaError(
         'Media response timed out',
@@ -537,9 +453,7 @@ class NativeHlsCache {
       throw const _TransientMediaError('Media client failed');
     }
     if (_closed) {
-      unawaited(
-        response.stream.listen((_) {}, onError: (Object _) {}).cancel(),
-      );
+      unawaited(cancelResponse(response));
       throw const FormatException('Media cache is closed');
     }
     final limit = switch (resource.kind) {
@@ -549,7 +463,7 @@ class NativeHlsCache {
     };
     final expectedStatus = bytes == null ? 200 : 206;
     if (response.statusCode != expectedStatus) {
-      await response.stream.listen((_) {}, onError: (Object _) {}).cancel();
+      await cancelResponse(response);
       if (response.statusCode == 429 ||
           (response.statusCode >= 500 && response.statusCode <= 599)) {
         throw const _TransientMediaError('Upstream media unavailable');
@@ -567,7 +481,7 @@ class NativeHlsCache {
                     bytes.start + bytes.length - 1 ||
                 (int.tryParse(contentRange[3]!) ?? 0) <
                     bytes.start + bytes.length))) {
-      await response.stream.listen((_) {}, onError: (Object _) {}).cancel();
+      await cancelResponse(response);
       throw const FormatException('Invalid media response');
     }
     final builder = BytesBuilder(copy: false);
@@ -837,19 +751,7 @@ class NativeHlsCache {
 
   Future<void> _close() async {
     _closed = true;
-    for (final wake in _waits.toList()) {
-      if (!wake.isCompleted) wake.complete();
-    }
-    for (final abort in _aborts.toList()) {
-      if (!abort.isCompleted) abort.complete();
-    }
-    for (final pool in _pools.toList()) {
-      if (!pool.closed) {
-        pool.closed = true;
-        pool.client.close();
-      }
-    }
-    _pools.clear();
+    _pool.dispose();
     try {
       await _starting;
     } catch (_) {

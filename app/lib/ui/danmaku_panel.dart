@@ -6,7 +6,6 @@ import '../core/community.dart';
 import '../data/app_store.dart';
 import 'chrome.dart';
 import 'community_widgets.dart';
-import 'glass_alert.dart';
 import 'glass_settings_menu.dart';
 import 'layout.dart';
 
@@ -19,21 +18,16 @@ const _playerSheetAnimation = AnimationStyle(
 
 const _composerTransitionDuration = Duration(milliseconds: 120);
 
-const _danmakuColors = [
-  '#FFFFFF',
-  '#FFD166',
-  '#FF9F43',
-  '#FF595E',
-  '#FF9FBA',
-  '#C3A6FF',
-  '#74D9FF',
-  '#9DE0AD',
+const List<({String hex, Color color})> _danmakuColors = [
+  (hex: '#FFFFFF', color: Color(0xFFFFFFFF)),
+  (hex: '#FFD166', color: Color(0xFFFFD166)),
+  (hex: '#FF9F43', color: Color(0xFFFF9F43)),
+  (hex: '#FF595E', color: Color(0xFFFF595E)),
+  (hex: '#FF9FBA', color: Color(0xFFFF9FBA)),
+  (hex: '#C3A6FF', color: Color(0xFFC3A6FF)),
+  (hex: '#74D9FF', color: Color(0xFF74D9FF)),
+  (hex: '#9DE0AD', color: Color(0xFF9DE0AD)),
 ];
-
-const _danmakuMaxBytes = 60;
-
-Color _parseHexColor(String hex) =>
-    Color(int.parse(hex.replaceFirst('#', 'ff'), radix: 16));
 
 Color _sheetBackdropColor(BuildContext context) =>
     Theme.of(context).brightness == Brightness.dark
@@ -50,8 +44,6 @@ Future<void> showDanmakuPanel(BuildContext context, AppStore store) =>
       context: context,
       fullSize: .88,
       topBorderRadius: 32,
-      expandedColor: const Color(0xfff2f2f7),
-      expandedDarkColor: const Color(0xff111113),
       tabletMaxWidth: 780,
       tabletMaxHeightFraction: .78,
       tabletMaxHeight: 560,
@@ -94,6 +86,7 @@ Future<void> showDanmakuComposer(BuildContext context, AppStore store) =>
           math.max(160.0, availableHeight - bottomMargin - 12.0),
         );
         final dark = Theme.of(dialogContext).brightness == Brightness.dark;
+        final quality = resolveGlassQuality(dialogContext);
         final shape = LiquidRoundedSuperellipse(borderRadius: radius);
         return AnimatedPadding(
           padding: EdgeInsets.only(bottom: viewInsets.bottom),
@@ -135,8 +128,8 @@ Future<void> showDanmakuComposer(BuildContext context, AppStore store) =>
                   key: const ValueKey('danmaku-composer-glass-surface'),
                   useOwnLayer: true,
                   platformViewBackdrop: true,
-                  quality: resolveGlassAlertQuality(dialogContext),
-                  settings: glassAlertSettings(dialogContext),
+                  quality: quality,
+                  settings: glassAlertSettings(dialogContext, quality: quality),
                   shape: shape,
                   clipBehavior: Clip.antiAlias,
                   padding: EdgeInsets.zero,
@@ -182,7 +175,7 @@ Future<void> showDanmakuComposer(BuildContext context, AppStore store) =>
     },
   );
 
-class DanmakuPanel extends StatefulWidget {
+class DanmakuPanel extends StatelessWidget {
   const DanmakuPanel({
     required this.store,
     this.composerOnly = false,
@@ -192,47 +185,30 @@ class DanmakuPanel extends StatefulWidget {
   final AppStore store;
   final bool composerOnly;
   final bool glassSurface;
+
   @override
-  State<DanmakuPanel> createState() => _DanmakuPanelState();
+  Widget build(BuildContext context) => composerOnly
+      ? _DanmakuComposerView(store: store, glassSurface: glassSurface)
+      : _DanmakuSettingsView(store: store);
 }
 
-int _trimmedUtf8Length(String raw) {
-  final text = raw.trim();
-  var bytes = 0;
-  for (var i = 0; i < text.length; i++) {
-    final unit = text.codeUnitAt(i);
-    if (unit < 0x80) {
-      bytes += 1;
-    } else if (unit < 0x800) {
-      bytes += 2;
-    } else if (unit >= 0xD800 &&
-        unit <= 0xDBFF &&
-        i + 1 < text.length &&
-        (text.codeUnitAt(i + 1) & 0xFC00) == 0xDC00) {
-      bytes += 4;
-      i++;
-    } else {
-      bytes += 3;
-    }
-  }
-  return bytes;
+class _DanmakuSettingsView extends StatefulWidget {
+  const _DanmakuSettingsView({required this.store});
+
+  final AppStore store;
+
+  @override
+  State<_DanmakuSettingsView> createState() => _DanmakuSettingsViewState();
 }
 
-class _DanmakuPanelState extends State<DanmakuPanel> {
-  final _draft = TextEditingController();
-  bool _sending = false;
-  int _position = 0, _size = 1;
-  String _color = '#FFFFFF';
-  Object? _error;
-  late final String? _videoId = widget.store.playingVideoId;
-  late final String _document = widget.store.operation.id;
-  late bool _canControl = widget.store.playback.value.canControl;
+class _DanmakuSettingsViewState extends State<_DanmakuSettingsView> {
   Listenable? _cachedListenable;
   Listenable? _cachedPlaybackListenable;
+
   AppStore get store => widget.store;
 
   Listenable _resolveListenable() {
-    final playback = widget.composerOnly ? null : store.nativeHttpPlayback;
+    final playback = store.nativeHttpPlayback;
     if (_cachedListenable == null ||
         !identical(_cachedPlaybackListenable, playback)) {
       _cachedPlaybackListenable = playback;
@@ -246,34 +222,11 @@ class _DanmakuPanelState extends State<DanmakuPanel> {
   }
 
   @override
-  void initState() {
-    super.initState();
-    if (widget.composerOnly) {
-      widget.store.playback.addListener(_onPlaybackChanged);
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant DanmakuPanel oldWidget) {
+  void didUpdateWidget(covariant _DanmakuSettingsView oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.store != widget.store ||
-        oldWidget.composerOnly != widget.composerOnly) {
+    if (oldWidget.store != widget.store) {
       _cachedListenable = null;
       _cachedPlaybackListenable = null;
-      if (oldWidget.composerOnly) {
-        oldWidget.store.playback.removeListener(_onPlaybackChanged);
-      }
-      _canControl = widget.store.playback.value.canControl;
-      if (widget.composerOnly) {
-        widget.store.playback.addListener(_onPlaybackChanged);
-      }
-    }
-  }
-
-  void _onPlaybackChanged() {
-    final next = store.playback.value.canControl;
-    if (next != _canControl && mounted) {
-      setState(() => _canControl = next);
     }
   }
 
@@ -284,207 +237,51 @@ class _DanmakuPanelState extends State<DanmakuPanel> {
       settings.top &&
       settings.bottom;
 
-  Future<void> _send() async {
-    if (_sending) return;
-    if (_videoId != store.playingVideoId || _document != store.operation.id) {
-      setState(() => _error = const CommunityException('stale'));
-      return;
-    }
-    setState(() {
-      _sending = true;
-      _error = null;
-    });
-    try {
-      await store.sendDanmaku(
-        _draft.text,
-        color: _color,
-        position: _position,
-        size: _size,
-      );
-      if (mounted &&
-          _videoId == store.playingVideoId &&
-          _document == store.operation.id) {
-        _draft.clear();
-      }
-    } catch (error) {
-      if (mounted) setState(() => _error = error);
-    } finally {
-      if (mounted) setState(() => _sending = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) => ListenableBuilder(
     listenable: _resolveListenable(),
     builder: (context, _) {
       final settings = store.danmakuSettings;
-      final canSend =
-          store.accountProfile != null &&
-          settings.enabled &&
-          _canControl &&
-          store.playingVideoId == _videoId &&
-          store.operation.id == _document;
-      final backdrop = _sheetBackdropColor(context);
-      if (widget.composerOnly && widget.glassSurface) {
-        return KeyedSubtree(
-          key: const ValueKey('danmaku-composer'),
-          child: Column(
-            children: [
-              _composerGlassHeader(context),
-              Expanded(child: _composerBody(context, canSend)),
-            ],
-          ),
-        );
-      }
       return GlassScaffold(
-        key: ValueKey(
-          widget.composerOnly ? 'danmaku-composer' : 'danmaku-panel',
-        ),
+        key: const ValueKey('danmaku-panel'),
         extendBody: false,
         enableBackgroundSampling: false,
-        backgroundColor: backdrop,
+        backgroundColor: _sheetBackdropColor(context),
         statusBarStyle: GlassStatusBarStyle.auto,
-        appBar: widget.composerOnly
-            ? _composerAppBar(context)
-            : _settingsAppBar(context, settings),
-        body: widget.composerOnly
-            ? _composerBody(context, canSend)
-            : _settingsBody(context, settings),
+        appBar: _settingsAppBar(context, settings),
+        body: _settingsBody(context, settings),
       );
     },
   );
 
-  GlassAppBar _settingsAppBar(BuildContext context, DanmakuSettings settings) {
-    final modified = !_isDefaultSettings(settings);
-    return GlassAppBar(
-      centerTitle: false,
-      toolbarHeight: 68,
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      title: Text(
-        store.t('danmakuSettings'),
-        style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 17),
-      ),
-      actions: [
-        if (modified)
+  GlassAppBar _settingsAppBar(BuildContext context, DanmakuSettings settings) =>
+      GlassAppBar(
+        centerTitle: false,
+        toolbarHeight: 68,
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        title: Text(
+          store.t('danmakuSettings'),
+          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 17),
+        ),
+        actions: [
+          if (!_isDefaultSettings(settings))
+            GlassIconButton(
+              key: const ValueKey('danmaku-reset'),
+              size: 40,
+              semanticLabel: store.t('danmakuReset'),
+              icon: const Icon(CupertinoIcons.arrow_counterclockwise, size: 18),
+              onPressed: () => store.setDanmakuSettings(
+                DanmakuSettings(enabled: settings.enabled),
+              ),
+            ),
           GlassIconButton(
-            key: const ValueKey('danmaku-reset'),
             size: 40,
-            semanticLabel: store.t('danmakuReset'),
-            icon: const Icon(CupertinoIcons.arrow_counterclockwise, size: 18),
-            onPressed: () => store.setDanmakuSettings(
-              settings.copyWith(
-                opacity: .8,
-                scale: 1.0,
-                rolling: true,
-                top: true,
-                bottom: true,
-              ),
-            ),
-          ),
-        GlassIconButton(
-          size: 40,
-          semanticLabel: store.t('close'),
-          icon: const Icon(CupertinoIcons.xmark, size: 20),
-          onPressed: () => Navigator.pop(context),
-        ),
-      ],
-    );
-  }
-
-  GlassAppBar _composerAppBar(BuildContext context) => GlassAppBar(
-    centerTitle: false,
-    toolbarHeight: 64,
-    padding: const EdgeInsets.symmetric(horizontal: 18),
-    title: Row(
-      children: [
-        Flexible(
-          child: Text(
-            store.t('sendDanmaku'),
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 17),
-          ),
-        ),
-        const SizedBox(width: 10),
-        ValueListenableBuilder<TextEditingValue>(
-          valueListenable: _draft,
-          builder: (context, value, _) =>
-              _ByteCounterBadge(bytes: _trimmedUtf8Length(value.text)),
-        ),
-      ],
-    ),
-    actions: [
-      GlassIconButton(
-        size: 40,
-        semanticLabel: store.t('close'),
-        icon: const Icon(CupertinoIcons.xmark, size: 20),
-        onPressed: () => Navigator.pop(context),
-      ),
-    ],
-  );
-
-  Widget _composerGlassHeader(BuildContext context) {
-    final dark = Theme.of(context).brightness == Brightness.dark;
-    final foreground = Theme.of(context).colorScheme.onSurface;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 14, 17, 6),
-      child: Row(
-        children: [
-          Expanded(
-            child: Row(
-              children: [
-                Flexible(
-                  child: Text(
-                    store.t('sendDanmaku'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 17,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                ValueListenableBuilder<TextEditingValue>(
-                  valueListenable: _draft,
-                  builder: (context, value, _) =>
-                      _ByteCounterBadge(bytes: _trimmedUtf8Length(value.text)),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(width: 12),
-          Semantics(
-            label: store.t('close'),
-            button: true,
-            child: CupertinoButton(
-              minimumSize: const Size(36, 36),
-              padding: EdgeInsets.zero,
-              onPressed: () => Navigator.pop(context),
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  color: dark
-                      ? const Color(0x28ffffff)
-                      : const Color(0x16000000),
-                  shape: BoxShape.circle,
-                ),
-                child: SizedBox.square(
-                  dimension: 34,
-                  child: Center(
-                    child: Icon(
-                      CupertinoIcons.xmark,
-                      size: 16,
-                      color: foreground.withValues(alpha: .85),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+            semanticLabel: store.t('close'),
+            icon: const Icon(CupertinoIcons.xmark, size: 20),
+            onPressed: () => Navigator.pop(context),
           ),
         ],
-      ),
-    );
-  }
+      );
 
   Widget _settingsBody(BuildContext context, DanmakuSettings settings) {
     final safe = MediaQuery.paddingOf(context);
@@ -618,7 +415,7 @@ class _DanmakuPanelState extends State<DanmakuPanel> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        _sectionLabel(context, store.t('danmakuStyle')),
+        GlassSettingsSectionHeader(store.t('danmakuStyle')),
         const SizedBox(height: 8),
         GlassSettingsGroup(
           color: card,
@@ -651,7 +448,7 @@ class _DanmakuPanelState extends State<DanmakuPanel> {
           ],
         ),
         SizedBox(height: compact ? 16 : 22),
-        _sectionLabel(context, store.t('danmakuModes')),
+        GlassSettingsSectionHeader(store.t('danmakuModes')),
         const SizedBox(height: 8),
         GlassSettingsGroup(
           color: card,
@@ -760,8 +557,195 @@ class _DanmakuPanelState extends State<DanmakuPanel> {
       ),
     );
   }
+}
 
-  Widget _composerBody(BuildContext context, bool canSend) => LayoutBuilder(
+class _DanmakuComposerView extends StatefulWidget {
+  const _DanmakuComposerView({required this.store, required this.glassSurface});
+
+  final AppStore store;
+  final bool glassSurface;
+
+  @override
+  State<_DanmakuComposerView> createState() => _DanmakuComposerViewState();
+}
+
+class _DanmakuComposerViewState extends State<_DanmakuComposerView> {
+  final _draft = TextEditingController();
+  bool _sending = false;
+  int _position = 0, _size = 1;
+  String _color = '#FFFFFF';
+  Object? _error;
+  late final String? _videoId = widget.store.playingVideoId;
+  late final String _document = widget.store.operation.id;
+  late bool _canControl = widget.store.playback.value.canControl;
+  late Listenable _listenable;
+
+  AppStore get store => widget.store;
+
+  @override
+  void initState() {
+    super.initState();
+    _listenable = Listenable.merge([store.danmakuSettingsNotifier, store]);
+    store.playback.addListener(_onPlaybackChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant _DanmakuComposerView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.store != widget.store) {
+      oldWidget.store.playback.removeListener(_onPlaybackChanged);
+      _listenable = Listenable.merge([store.danmakuSettingsNotifier, store]);
+      _canControl = store.playback.value.canControl;
+      store.playback.addListener(_onPlaybackChanged);
+    }
+  }
+
+  void _onPlaybackChanged() {
+    final next = store.playback.value.canControl;
+    if (next != _canControl && mounted) {
+      setState(() => _canControl = next);
+    }
+  }
+
+  Future<void> _send() async {
+    if (_sending) return;
+    if (_videoId != store.playingVideoId || _document != store.operation.id) {
+      setState(() => _error = const CommunityException('stale'));
+      return;
+    }
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    try {
+      await store.sendDanmaku(
+        _draft.text,
+        color: _color,
+        position: _position,
+        size: _size,
+      );
+      if (mounted &&
+          _videoId == store.playingVideoId &&
+          _document == store.operation.id) {
+        _draft.clear();
+      }
+    } catch (error) {
+      if (mounted) setState(() => _error = error);
+    } finally {
+      if (mounted) setState(() => _sending = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: _listenable,
+    builder: (context, _) {
+      final canSend =
+          store.accountProfile != null &&
+          store.danmakuSettings.enabled &&
+          _canControl &&
+          store.playingVideoId == _videoId &&
+          store.operation.id == _document;
+      if (widget.glassSurface) {
+        return KeyedSubtree(
+          key: const ValueKey('danmaku-composer'),
+          child: Column(
+            children: [
+              _composerGlassHeader(context),
+              Expanded(child: _composerBody(canSend)),
+            ],
+          ),
+        );
+      }
+      return GlassScaffold(
+        key: const ValueKey('danmaku-composer'),
+        extendBody: false,
+        enableBackgroundSampling: false,
+        backgroundColor: _sheetBackdropColor(context),
+        statusBarStyle: GlassStatusBarStyle.auto,
+        appBar: _composerAppBar(context),
+        body: _composerBody(canSend),
+      );
+    },
+  );
+
+  Widget _composerTitle() => Row(
+    children: [
+      Flexible(
+        child: Text(
+          store.t('sendDanmaku'),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 17),
+        ),
+      ),
+      const SizedBox(width: 10),
+      ValueListenableBuilder<TextEditingValue>(
+        valueListenable: _draft,
+        builder: (context, value, _) => _ByteCounterBadge(
+          bytes: DanmakuSettings.messageByteLength(value.text),
+        ),
+      ),
+    ],
+  );
+
+  GlassAppBar _composerAppBar(BuildContext context) => GlassAppBar(
+    centerTitle: false,
+    toolbarHeight: 64,
+    padding: const EdgeInsets.symmetric(horizontal: 18),
+    title: _composerTitle(),
+    actions: [
+      GlassIconButton(
+        size: 40,
+        semanticLabel: store.t('close'),
+        icon: const Icon(CupertinoIcons.xmark, size: 20),
+        onPressed: () => Navigator.pop(context),
+      ),
+    ],
+  );
+
+  Widget _composerGlassHeader(BuildContext context) {
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final foreground = Theme.of(context).colorScheme.onSurface;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 14, 17, 6),
+      child: Row(
+        children: [
+          Expanded(child: _composerTitle()),
+          const SizedBox(width: 12),
+          Semantics(
+            label: store.t('close'),
+            button: true,
+            child: CupertinoButton(
+              minimumSize: const Size(36, 36),
+              padding: EdgeInsets.zero,
+              onPressed: () => Navigator.pop(context),
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: dark
+                      ? const Color(0x28ffffff)
+                      : const Color(0x16000000),
+                  shape: BoxShape.circle,
+                ),
+                child: SizedBox.square(
+                  dimension: 34,
+                  child: Center(
+                    child: Icon(
+                      CupertinoIcons.xmark,
+                      size: 16,
+                      color: foreground.withValues(alpha: .85),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _composerBody(bool canSend) => LayoutBuilder(
     builder: (context, constraints) {
       final compactPadding = constraints.maxHeight < 220;
       final textScaler = MediaQuery.textScalerOf(context);
@@ -824,7 +808,8 @@ class _DanmakuPanelState extends State<DanmakuPanel> {
                   valueListenable: _draft,
                   builder: (context, value, _) {
                     final overLimit =
-                        _trimmedUtf8Length(value.text) > _danmakuMaxBytes;
+                        DanmakuSettings.messageByteLength(value.text) >
+                        DanmakuSettings.maxMessageBytes;
                     return Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 6),
                       child: Text(
@@ -853,7 +838,7 @@ class _DanmakuPanelState extends State<DanmakuPanel> {
             hint: store.t('danmakuPlaceholder'),
             sending: _sending,
             onSend: canSend ? _send : null,
-            maximum: _danmakuMaxBytes,
+            maximum: DanmakuSettings.maxMessageBytes,
             error: _error == null ? null : communityError(store, _error),
             embedded: widget.glassSurface,
           ),
@@ -905,31 +890,22 @@ class _DanmakuPanelState extends State<DanmakuPanel> {
     );
   }
 
-  Widget _segmentedStyleRow(
+  Widget _labeledStyleRow(
     BuildContext context, {
-    required Key key,
     required String label,
-    required List<String> labels,
-    required int selectedIndex,
     required bool stacked,
-    required ValueChanged<int> onSelected,
+    required Widget child,
+    CrossAxisAlignment stackedAlignment = CrossAxisAlignment.start,
   }) {
     final labelWidth = math.max(
       52.0,
       MediaQuery.textScalerOf(context).scale(42.0),
     );
-    final control = BahaSegmentedControl(
-      key: key,
-      insideGlassContainer: widget.glassSurface,
-      segments: [for (final text in labels) GlassSegment(label: text)],
-      selectedIndex: selectedIndex,
-      onSegmentSelected: onSelected,
-    );
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       child: stacked
           ? Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: stackedAlignment,
               children: [
                 Text(
                   label,
@@ -940,7 +916,7 @@ class _DanmakuPanelState extends State<DanmakuPanel> {
                   ),
                 ),
                 const SizedBox(height: 8),
-                control,
+                child,
               ],
             )
           : Row(
@@ -959,23 +935,41 @@ class _DanmakuPanelState extends State<DanmakuPanel> {
                   ),
                 ),
                 const SizedBox(width: 10),
-                Expanded(child: control),
+                Expanded(child: child),
               ],
             ),
     );
   }
 
+  Widget _segmentedStyleRow(
+    BuildContext context, {
+    required Key key,
+    required String label,
+    required List<String> labels,
+    required int selectedIndex,
+    required bool stacked,
+    required ValueChanged<int> onSelected,
+  }) => _labeledStyleRow(
+    context,
+    label: label,
+    stacked: stacked,
+    child: BahaSegmentedControl(
+      key: key,
+      insideGlassContainer: widget.glassSurface,
+      segments: [for (final text in labels) GlassSegment(label: text)],
+      selectedIndex: selectedIndex,
+      onSegmentSelected: onSelected,
+    ),
+  );
+
   Widget _colorPaletteRow(BuildContext context, {required bool stacked}) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final labelWidth = math.max(
-      52.0,
-      MediaQuery.textScalerOf(context).scale(42.0),
-    );
-    Widget swatch(String hex) => _ColorSwatch(
-      hex: hex,
-      label: store.t('danmakuColor').replaceAll('{color}', hex),
-      selected: _color == hex,
-      onTap: () => setState(() => _color = hex),
+    Widget swatch(({String hex, Color color}) entry) => _ColorSwatch(
+      hex: entry.hex,
+      color: entry.color,
+      label: store.t('danmakuColor').replaceAll('{color}', entry.hex),
+      selected: _color == entry.hex,
+      onTap: () => setState(() => _color = entry.hex),
     );
     final tray = DecoratedBox(
       decoration: ShapeDecoration(
@@ -994,7 +988,7 @@ class _DanmakuPanelState extends State<DanmakuPanel> {
             if (bounds.maxWidth >= 292) {
               return Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [for (final hex in _danmakuColors) swatch(hex)],
+                children: [for (final entry in _danmakuColors) swatch(entry)],
               );
             }
             return Column(
@@ -1003,14 +997,14 @@ class _DanmakuPanelState extends State<DanmakuPanel> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    for (final hex in _danmakuColors.take(4)) swatch(hex),
+                    for (final entry in _danmakuColors.take(4)) swatch(entry),
                   ],
                 ),
                 const SizedBox(height: 10),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    for (final hex in _danmakuColors.skip(4)) swatch(hex),
+                    for (final entry in _danmakuColors.skip(4)) swatch(entry),
                   ],
                 ),
               ],
@@ -1019,64 +1013,18 @@ class _DanmakuPanelState extends State<DanmakuPanel> {
         ),
       ),
     );
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-      child: stacked
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text(
-                  store.t('danmakuColorLabel'),
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w500,
-                    color: secondary(context),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                tray,
-              ],
-            )
-          : Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                SizedBox(
-                  width: labelWidth,
-                  child: Text(
-                    store.t('danmakuColorLabel'),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 14,
-                      fontWeight: FontWeight.w500,
-                      color: secondary(context),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                Expanded(child: tray),
-              ],
-            ),
+    return _labeledStyleRow(
+      context,
+      label: store.t('danmakuColorLabel'),
+      stacked: stacked,
+      stackedAlignment: CrossAxisAlignment.stretch,
+      child: tray,
     );
   }
 
-  Widget _sectionLabel(BuildContext context, String title) => Padding(
-    padding: const EdgeInsets.only(left: 16),
-    child: Text(
-      title,
-      style: TextStyle(
-        color: secondary(context),
-        fontSize: 12,
-        fontWeight: FontWeight.w500,
-      ),
-    ),
-  );
-
   @override
   void dispose() {
-    if (widget.composerOnly) {
-      widget.store.playback.removeListener(_onPlaybackChanged);
-    }
+    store.playback.removeListener(_onPlaybackChanged);
     _draft.dispose();
     super.dispose();
   }
@@ -1089,7 +1037,7 @@ class _ByteCounterBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    final over = bytes > _danmakuMaxBytes;
+    final over = bytes > DanmakuSettings.maxMessageBytes;
     final near = !over && bytes >= 48;
     final Color foreground;
     final Color background;
@@ -1116,7 +1064,7 @@ class _ByteCounterBadge extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
         child: Text(
-          '$bytes/$_danmakuMaxBytes',
+          '$bytes/${DanmakuSettings.maxMessageBytes}',
           style: TextStyle(
             color: foreground,
             fontSize: 11,
@@ -1132,19 +1080,20 @@ class _ByteCounterBadge extends StatelessWidget {
 class _ColorSwatch extends StatelessWidget {
   const _ColorSwatch({
     required this.hex,
+    required this.color,
     required this.label,
     required this.selected,
     required this.onTap,
   });
   final String hex;
+  final Color color;
   final String label;
   final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final fill = _parseHexColor(hex);
-    final bright = fill.computeLuminance() > .55;
+    final bright = color.computeLuminance() > .55;
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
     return Semantics(
       label: label,
@@ -1171,14 +1120,14 @@ class _ColorSwatch extends StatelessWidget {
             boxShadow: selected
                 ? [
                     BoxShadow(
-                      color: fill.withValues(alpha: .55),
+                      color: color.withValues(alpha: .55),
                       blurRadius: 8,
                     ),
                   ]
                 : null,
           ),
           child: DecoratedBox(
-            decoration: BoxDecoration(color: fill, shape: BoxShape.circle),
+            decoration: BoxDecoration(color: color, shape: BoxShape.circle),
             child: selected
                 ? Center(
                     child: Icon(
@@ -1209,12 +1158,11 @@ class _DanmakuCinemaStage extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
-    const shape = LiquidRoundedSuperellipse(borderRadius: 22);
     return Semantics(
       label: store.t('danmakuPreviewLabel'),
-      child: ClipPath(
+      child: ClipRSuperellipse(
         key: const ValueKey('danmaku-settings-stage'),
-        clipper: const ShapeBorderClipper(shape: shape),
+        borderRadius: BorderRadius.circular(22),
         child: SizedBox(
           height: height,
           width: double.infinity,

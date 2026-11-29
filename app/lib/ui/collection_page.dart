@@ -80,11 +80,7 @@ class _CollectionPageState extends State<CollectionPage> {
             ),
             largeTitleController: _title,
             padding: layout.appBarPadding(hPad),
-            leading: GlassIconButton(
-              semanticLabel: store.t('back'),
-              icon: const Icon(CupertinoIcons.chevron_back),
-              onPressed: () => Navigator.pop(context),
-            ),
+            leading: glassBackButton(context, store),
           ),
           body: CustomScrollView(
             key: PageStorageKey('collection-${collection.id}'),

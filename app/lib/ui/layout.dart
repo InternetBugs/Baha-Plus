@@ -1,13 +1,8 @@
 import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
-
-/// Window width classes shared across phones, foldables, iPads and Android
-/// tablets. Driven by live viewport metrics so Split View, Slide Over,
-/// Stage Manager and Android multi-window resize smoothly.
-enum LayoutSizeClass { compact, medium, expanded }
+import 'chrome.dart';
 
 /// Responsive geometry helpers derived from the current window size and safe
 /// area insets.
@@ -17,24 +12,13 @@ class AppLayout {
   factory AppLayout.of(BuildContext context) =>
       AppLayout._(MediaQuery.sizeOf(context), MediaQuery.paddingOf(context));
 
-  factory AppLayout.fromSize(Size size, [EdgeInsets padding = EdgeInsets.zero]) =>
-      AppLayout._(size, padding);
-
   final Size size;
   final EdgeInsets padding;
 
   double get width => size.width;
   double get height => size.height;
 
-  LayoutSizeClass get sizeClass {
-    if (width >= 900) return LayoutSizeClass.expanded;
-    if (width >= 600) return LayoutSizeClass.medium;
-    return LayoutSizeClass.compact;
-  }
-
-  bool get isCompact => sizeClass == LayoutSizeClass.compact;
-  bool get isMedium => sizeClass == LayoutSizeClass.medium;
-  bool get isExpanded => sizeClass == LayoutSizeClass.expanded;
+  bool get isCompact => width < 600;
   bool get isWide => width >= 600;
 
   /// True for tablet-class screens (iPad mini / Air / Pro, Android 8"–14"
@@ -56,11 +40,11 @@ class AppLayout {
   /// keeping edge-to-edge sheets on phones and narrow Split View windows.
   bool get useCenteredSheet => width >= 640 && height >= 540;
 
-  double get horizontalPadding => switch (sizeClass) {
-    LayoutSizeClass.compact => 20.0,
-    LayoutSizeClass.medium => 28.0,
-    LayoutSizeClass.expanded => 32.0,
-  };
+  double get horizontalPadding => width >= 900
+      ? 32.0
+      : width >= 600
+      ? 28.0
+      : 20.0;
 
   /// Width of the floating Liquid Glass navigation rail capsule. Scales gently
   /// with accessibility text size so 4-character CJK labels stay on one line.
@@ -113,8 +97,8 @@ class AppLayout {
   static int timelineColumns(double contentWidth) =>
       (contentWidth / 220).floor().clamp(2, 5);
 
-  static int episodeColumns(double contentWidth, {int min = 5, int max = 10}) =>
-      (contentWidth / 68).floor().clamp(min, max);
+  static int episodeColumns(double contentWidth) =>
+      (contentWidth / 68).floor().clamp(5, 10);
 }
 
 class GlassNavigationRailDestination {
@@ -158,9 +142,7 @@ class GlassNavigationRail extends StatelessWidget {
       60.0,
       86.0,
     );
-    final themeQuality =
-        GlassAdaptiveScopeData.maybeOf(context)?.effectiveQuality ??
-        GlassThemeData.of(context).qualityFor(context);
+    final themeQuality = resolveGlassQuality(context);
     final unselectedColor = Theme.of(
       context,
     ).colorScheme.onSurface.withValues(alpha: dark ? .82 : .76);
@@ -232,7 +214,7 @@ class GlassNavigationRail extends StatelessWidget {
   }
 }
 
-class _GlassRailItem extends StatefulWidget {
+class _GlassRailItem extends StatelessWidget {
   const _GlassRailItem({
     required this.destination,
     required this.selected,
@@ -249,100 +231,58 @@ class _GlassRailItem extends StatefulWidget {
   final VoidCallback onTap;
 
   @override
-  State<_GlassRailItem> createState() => _GlassRailItemState();
-}
-
-class _GlassRailItemState extends State<_GlassRailItem> {
-  bool _hovered = false;
-  bool _pressed = false;
-  bool _focused = false;
-
-  @override
   Widget build(BuildContext context) {
     final dark = Theme.of(context).brightness == Brightness.dark;
     final reducedMotion = MediaQuery.disableAnimationsOf(context);
-    final foreground = widget.selected
-        ? widget.selectedColor
-        : widget.unselectedColor;
-    final fill = widget.selected
-        ? Colors.transparent
-        : _pressed
-        ? (dark ? const Color(0x1effffff) : const Color(0x14000000))
-        : (_hovered || _focused)
-        ? (dark ? const Color(0x14ffffff) : const Color(0x0b000000))
-        : Colors.transparent;
+    final foreground = selected ? selectedColor : unselectedColor;
     return Semantics(
-      selected: widget.selected,
+      selected: selected,
       button: true,
-      label: widget.destination.label,
-      onTap: widget.onTap,
-      child: Focus(
-        onFocusChange: (focused) => setState(() => _focused = focused),
-        child: Shortcuts(
-          shortcuts: const {
-            SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
-            SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
-          },
-          child: Actions(
-            actions: {
-              ActivateIntent: CallbackAction<ActivateIntent>(
-                onInvoke: (_) {
-                  widget.onTap();
-                  return null;
-                },
-              ),
-            },
-            child: MouseRegion(
-              cursor: SystemMouseCursors.click,
-              onEnter: (_) => setState(() => _hovered = true),
-              onExit: (_) => setState(() => _hovered = false),
-              child: GestureDetector(
-                behavior: HitTestBehavior.opaque,
-                excludeFromSemantics: true,
-                onTapDown: (_) => setState(() => _pressed = true),
-                onTapUp: (_) => setState(() => _pressed = false),
-                onTapCancel: () => setState(() => _pressed = false),
-                onTap: widget.onTap,
-                child: AnimatedContainer(
-                  duration: reducedMotion
-                      ? Duration.zero
-                      : const Duration(milliseconds: 180),
-                  curve: Curves.easeOutCubic,
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 6,
-                  ),
-                  decoration: ShapeDecoration(
-                    color: fill,
-                    shape: const LiquidRoundedSuperellipse(borderRadius: 22),
-                  ),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(widget.destination.icon, size: 22, color: foreground),
-                      const SizedBox(height: 4),
-                      Text(
-                        widget.destination.label,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: foreground,
-                          fontWeight: widget.selected
-                              ? FontWeight.w600
-                              : FontWeight.w500,
-                        ),
-                      ),
-                    ],
+      label: destination.label,
+      onTap: onTap,
+      child: BahaInteractiveRegion(
+        onTap: onTap,
+        excludeGestureSemantics: true,
+        builder: (context, pressed, hovered, focused) {
+          final fill = selected
+              ? Colors.transparent
+              : pressed
+              ? (dark ? const Color(0x1effffff) : const Color(0x14000000))
+              : (hovered || focused)
+              ? (dark ? const Color(0x14ffffff) : const Color(0x0b000000))
+              : Colors.transparent;
+          return AnimatedContainer(
+            duration: reducedMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 180),
+            curve: Curves.easeOutCubic,
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+            decoration: ShapeDecoration(
+              color: fill,
+              shape: const LiquidRoundedSuperellipse(borderRadius: 22),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(destination.icon, size: 22, color: foreground),
+                const SizedBox(height: 4),
+                Text(
+                  destination.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 11,
+                    color: foreground,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
                   ),
                 ),
-              ),
+              ],
             ),
-          ),
-        ),
+          );
+        },
       ),
     );
   }
@@ -355,8 +295,8 @@ Future<T?> showAdaptiveGlassSheet<T>({
   required WidgetBuilder builder,
   required double fullSize,
   required double topBorderRadius,
-  required Color expandedColor,
-  required Color expandedDarkColor,
+  Color expandedColor = const Color(0xfff2f2f7),
+  Color expandedDarkColor = const Color(0xff111113),
   double tabletMaxWidth = 600,
   double tabletMaxHeightFraction = .86,
   double tabletMaxHeight = 760,

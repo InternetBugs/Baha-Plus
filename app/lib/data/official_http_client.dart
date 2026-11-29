@@ -1,7 +1,5 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:math';
-import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
@@ -31,12 +29,7 @@ class OfficialHttpClient {
        _cookieLoader = cookieLoader ?? loadCookies,
        _cookieClearer = cookieClearer ?? clearDeviceCookies;
 
-  static const hosts = {
-    'ani.gamer.com.tw',
-    'api.gamer.com.tw',
-    'wall.gamer.com.tw',
-    'user.gamer.com.tw',
-  };
+  static const hosts = OfficialCookieRotation.hosts;
   static final _cookieURLs = [
     Uri.https('ani.gamer.com.tw', '/mygather.php'),
     Uri.https('ani.gamer.com.tw', '/ajax/getCSRFToken.php'),
@@ -267,22 +260,16 @@ class OfficialHttpClient {
             await cancelResponse(response);
             throw const CommunityException('unavailable');
           }
-          final bytes = BytesBuilder(copy: false);
-          if ((response.contentLength ?? 0) > 2000000) {
-            await cancelResponse(response);
-            throw const CommunityException('format');
-          }
-          await for (final chunk in response.stream) {
-            if (_disposed) throw const CommunityException('unavailable');
-            if (bytes.length + chunk.length > 2000000) {
-              throw const CommunityException('format');
-            }
-            bytes.add(chunk);
-          }
-          final text = utf8.decode(bytes.takeBytes());
-          if (text.contains('challenge-platform') ||
-              text.contains('cf-chl-') ||
-              text.contains('id="challenge-form"')) {
+          final text = utf8.decode(
+            await readBoundedBytes(
+              response,
+              maxBytes: 2000000,
+              onTooLarge: () => const CommunityException('format'),
+              isAborted: () => _disposed,
+              onAborted: () => const CommunityException('unavailable'),
+            ),
+          );
+          if (containsCloudflareChallenge(text, includeForm: true)) {
             throw const CommunityException('verification');
           }
           return (text, response.headers['set-cookie'], sentHeader);
@@ -366,11 +353,7 @@ class OfficialHttpSession {
   /// Mirrors Bahamut.Csrf: a random token in both a parent-domain cookie and
   /// header. This cookie lives only in the request session.
   Map<String, String> csrfHeaders() {
-    final random = Random.secure();
-    final token = List.generate(
-      8,
-      (_) => random.nextInt(256).toRadixString(16).padLeft(2, '0'),
-    ).join();
+    final token = OfficialSite.randomHexToken(8);
     cookies.receive(
       Uri.https('ani.gamer.com.tw', '/'),
       'ckBahamutCsrfToken=$token; Domain=gamer.com.tw; Path=/; Secure',

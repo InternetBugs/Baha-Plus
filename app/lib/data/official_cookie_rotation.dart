@@ -4,12 +4,15 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_inappwebview/flutter_inappwebview.dart';
 
 class OfficialCookieRotation {
-  static const _hosts = {
+  static const hosts = {
     'ani.gamer.com.tw',
     'api.gamer.com.tw',
     'wall.gamer.com.tw',
     'user.gamer.com.tw',
   };
+  static final _leadingDot = RegExp(r'^\.');
+  static final _invalidPath = RegExp(r'[;\x00-\x1f\x7f]');
+  static final invalidCookieValue = RegExp(r'[\x00-\x20\x7f";,\\]');
   static Future<void>? _pending;
   static Future<void>? get pending => _pending;
   static int _generation = 0;
@@ -58,7 +61,7 @@ class OfficialCookieRotation {
       if (uri.scheme != 'https' ||
           uri.port != 443 ||
           uri.userInfo.isNotEmpty ||
-          !_hosts.contains(uri.host) ||
+          !hosts.contains(uri.host) ||
           cookie.name != 'BAHARUNE') {
         return false;
       }
@@ -69,7 +72,7 @@ class OfficialCookieRotation {
               platform != TargetPlatform.iOS)) {
         return false;
       }
-      final domain = cookie.domain?.toLowerCase().replaceFirst(RegExp(r'^\.'), '');
+      final domain = cookie.domain?.toLowerCase().replaceFirst(_leadingDot, '');
       if (hostOnly
           ? domain != null && domain != uri.host
           : domain != uri.host && domain != 'gamer.com.tw') {
@@ -80,8 +83,7 @@ class OfficialCookieRotation {
           ? cookie.path!
           : slash <= 0 ? '/' : uri.path.substring(0, slash);
       final value = cookie.value;
-      if (path.contains(RegExp(r'[;\x00-\x1f\x7f]')) ||
-          value.contains(RegExp(r'[\x00-\x20\x7f";,\\]'))) {
+      if (path.contains(_invalidPath) || value.contains(invalidCookieValue)) {
         return false;
       }
       final sent = <String, String>{};

@@ -58,7 +58,7 @@ class NativeDanmaku {
   final double time, size;
   final Color color;
 
-  bool get isRolling => identical(mode, 'rolling') || mode == 'rolling';
+  bool get isRolling => identical(mode, 'rolling');
   double get duration => isRolling ? 10.0 : 5.0;
 
   static Color parseColor(dynamic value) {

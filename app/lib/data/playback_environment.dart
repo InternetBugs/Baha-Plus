@@ -286,7 +286,7 @@ class PlaybackEnvironment {
           'documentCurrent': current,
           'foreground': _foreground,
           if (!_disposed) 'applicationActive': store.applicationActive,
-          if (state != null) 'native': store.usesNativePlayback,
+          if (state != null) 'native': store.usesNativeHttpPlayback,
           if (state != null) 'phase': state.phase.name,
         };
         debugPrint('[BAHA_AUDIO] ${jsonEncode(event)}');
@@ -360,7 +360,7 @@ class PlaybackEnvironment {
     if (_disposed || !_mobile) return;
     final state = store.playback.value;
     final active = store.browserVisible && store.showsPlayer;
-    final native = store.usesNativePlayback;
+    final native = store.usesNativeHttpPlayback;
     final document = store.operation.id;
     final request = _pictureInPictureRequest;
     if (request != null &&

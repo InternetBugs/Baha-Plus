@@ -12,9 +12,6 @@ final _publicId = RegExp(r'^ID[：:]\s*([A-Za-z0-9_-]{1,64})$');
 Future<Document> parseOfficialHtml(String html) async =>
     html.length < 32768 ? parse(html) : Isolate.run(() => parse(html));
 
-Json? officialAccountProfile(Document page) =>
-    parseOfficialAccountProfile(page)?.toJson();
-
 /// Reads server-rendered identity without running the site's user-menu script.
 /// An absent menu alone is not evidence that the session is a guest.
 AccountProfile? parseOfficialAccountProfile(Document page) {
@@ -67,10 +64,7 @@ AccountProfile? parseOfficialAccountProfile(Document page) {
   final profile = <String, dynamic>{
     'id': id,
     'displayName': name == null || name.isEmpty ? id : name,
-    if (avatar != null &&
-        OfficialSite.validImage(avatar.toString()) &&
-        avatar.userInfo.isEmpty &&
-        avatar.port == 443)
+    if (avatar != null && OfficialSite.validImageUri(avatar))
       'avatar': avatar.toString(),
   };
   return AccountProfile.fromJson(profile);
@@ -81,9 +75,6 @@ bool _validOwner(String id) =>
 
 /// The public profile contains current display data even when the Anime menu
 /// is rendered by JavaScript or the login's nickname cookie is out of date.
-Json officialPublicAccountProfile(Document page, {required String owner}) =>
-    parseOfficialPublicAccountProfile(page, owner: owner).toJson();
-
 AccountProfile parseOfficialPublicAccountProfile(
   Document page, {
   required String owner,
