@@ -860,7 +860,8 @@ class AnimeMetadataSection extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
             child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
               children: [
                 SizedBox(
                   width: labelWidth,

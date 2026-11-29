@@ -127,8 +127,6 @@
   "mutePlayback": "靜音",
   "playbackSpeed": "播放速度",
   "holdSpeedActive": "2× 快轉中",
-  "playerAgeHint": "請在影片中完成官方年齡確認。",
-  "playerConfirmHint": "請在影片中完成官方播放確認。",
   "episodeNumber": "第 {n} 集",
   "showMore": "展開",
   "showLess": "收合",

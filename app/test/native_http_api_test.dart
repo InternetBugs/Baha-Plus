@@ -976,6 +976,45 @@ void main() {
   });
 
   test(
+    'oversized playback responses keep their error when cancellation fails',
+    () async {
+      var attempts = 0;
+      var cancellations = 0;
+      final api = NativeHttpApi(
+        retryDelay: Duration.zero,
+        client: MockClient.streaming((_, _) async {
+          attempts++;
+          final body = StreamController<List<int>>(
+            onCancel: () async {
+              cancellations++;
+              throw const SocketException('response cancellation failed');
+            },
+          );
+          return http.StreamedResponse(
+            body.stream,
+            200,
+            contentLength: 2000001,
+          );
+        }),
+      );
+      addTearDown(api.dispose);
+
+      await expectLater(
+        api.prepare('40190'),
+        throwsA(
+          isA<NativeHttpException>().having(
+            (error) => error.stage,
+            'stage',
+            'response-size',
+          ),
+        ),
+      );
+      expect(attempts, 1);
+      expect(cancellations, 1);
+    },
+  );
+
+  test(
     'CSRF cookie updates do not invalidate an active playback session',
     () async {
       final fixture = HttpFixture(ads: false);

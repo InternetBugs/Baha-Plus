@@ -2118,7 +2118,7 @@ class AppStore extends ChangeNotifier {
         ? null
         : DateTime.now().millisecondsSinceEpoch;
     accountPortraitVersion++;
-    return _saveCurrentAccountSnapshot(profileOverride: profile);
+    return _saveCurrentAccountSnapshot();
   }
 
   Future<void> syncAccount({String? expectedOwner}) async {
@@ -2236,8 +2236,8 @@ class AppStore extends ChangeNotifier {
     if (clearCache) unawaited(_saveAccountSnapshot(null));
   }
 
-  Future<void> _saveCurrentAccountSnapshot({AccountProfile? profileOverride}) {
-    final profile = profileOverride ?? accountProfile;
+  Future<void> _saveCurrentAccountSnapshot() {
+    final profile = accountProfile;
     return _saveAccountSnapshot(
       profile == null
           ? null

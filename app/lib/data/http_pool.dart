@@ -157,7 +157,7 @@ class _ClientSlot {
   bool retired = false;
 }
 
-Future<void> cancelResponse(http.StreamedResponse response) =>
+Future<void> cancelResponse(http.StreamedResponse response) async =>
     response.stream.listen((_) {}, onError: (Object _) {}).cancel();
 
 Future<Uint8List> readBoundedBytes(
@@ -168,7 +168,7 @@ Future<Uint8List> readBoundedBytes(
   Object Function()? onAborted,
 }) async {
   if ((response.contentLength ?? 0) > maxBytes) {
-    await cancelResponse(response);
+    cancelResponse(response).ignore();
     throw onTooLarge();
   }
   final bytes = BytesBuilder(copy: false);

@@ -357,6 +357,42 @@ void main() {
     },
   );
 
+  testWidgets('metadata labels align with the first line of their values', (
+    tester,
+  ) async {
+    const label = '製作廠商';
+    const value = '星光動畫\nStudio';
+
+    double baseline(String text) {
+      final box = tester.renderObject<RenderBox>(find.text(text));
+      final distance = box.getDryBaseline(
+        box.constraints,
+        TextBaseline.alphabetic,
+      )!;
+      return box.localToGlobal(Offset(0, distance)).dy;
+    }
+
+    for (final scale in [1.0, 1.8]) {
+      await tester.pumpWidget(
+        CupertinoApp(
+          home: MediaQuery(
+            data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+            child: const Center(
+              child: SizedBox(
+                width: 320,
+                child: AnimeMetadataSection(
+                  title: '作品資料',
+                  items: [Metadata(label: label, value: value)],
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      expect(baseline(label), closeTo(baseline(value), 0.01));
+    }
+  });
+
   testWidgets(
     'top-bar navigation icons are consistent across push and modal pages',
     (tester) async {
