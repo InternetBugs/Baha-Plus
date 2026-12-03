@@ -12,8 +12,17 @@
       "appearance" : "dark",
       "value" : {
         "linear-gradient" : [
-          "srgb:0.14118,0.15686,0.14510,1.00000",
-          "srgb:0.06667,0.07843,0.07059,1.00000"
+          "srgb:0.14902,0.15686,0.18039,1.00000",
+          "srgb:0.05098,0.05490,0.06667,1.00000"
+        ]
+      }
+    },
+    {
+      "appearance" : "tinted",
+      "value" : {
+        "linear-gradient" : [
+          "srgb:0.10196,0.10196,0.10196,1.00000",
+          "srgb:0.03137,0.03137,0.03137,1.00000"
         ]
       }
     }
@@ -31,12 +40,12 @@
       "lighting" : "individual",
       "shadow" : {
         "kind" : "neutral",
-        "opacity" : 0.35
+        "opacity" : 0.36
       },
       "specular" : true,
       "translucency" : {
         "enabled" : true,
-        "value" : 0.45
+        "value" : 0.38
       }
     },
     {
@@ -51,16 +60,16 @@
       "lighting" : "individual",
       "shadow" : {
         "kind" : "neutral",
-        "opacity" : 0.28
+        "opacity" : 0.3
       },
       "specular" : true,
       "translucency" : {
         "enabled" : true,
-        "value" : 0.2
+        "value" : 0.16
       }
     },
     {
-      "blur-material" : 0.3,
+      "blur-material" : 0.28,
       "layers" : [
         {
           "glass" : true,
@@ -71,12 +80,12 @@
       "lighting" : "individual",
       "shadow" : {
         "kind" : "layer-color",
-        "opacity" : 0.45
+        "opacity" : 0.48
       },
       "specular" : true,
       "translucency" : {
         "enabled" : true,
-        "value" : 0.4
+        "value" : 0.32
       }
     }
   ],

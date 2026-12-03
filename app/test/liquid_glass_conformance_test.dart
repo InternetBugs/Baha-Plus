@@ -283,8 +283,9 @@ void main() {
           jsonDecode(iconJsonFile.readAsStringSync()) as Map<String, dynamic>;
       final fills = (parsed['fill-specializations'] as List<dynamic>)
           .cast<Map<String, dynamic>>();
-      expect(fills.length, greaterThanOrEqualTo(2));
+      expect(fills.length, greaterThanOrEqualTo(3));
       expect(fills.any((entry) => entry['appearance'] == 'dark'), isTrue);
+      expect(fills.any((entry) => entry['appearance'] == 'tinted'), isTrue);
 
       final groups = (parsed['groups'] as List<dynamic>)
           .cast<Map<String, dynamic>>();
@@ -313,6 +314,98 @@ void main() {
       expect(pbxproj, contains('path = AppIcon.icon;'));
       expect(pbxproj, contains('AppIcon.icon in Resources'));
       expect(pbxproj, contains('ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;'));
+    },
+  );
+
+  test(
+    'iOS 18+ AppIcon.appiconset defines Light, Dark, and Tinted icons with no unassigned PNGs',
+    () {
+      final iconSetDir = Directory(
+        'ios/Runner/Assets.xcassets/AppIcon.appiconset',
+      );
+      final contentsFile = File('${iconSetDir.path}/Contents.json');
+      expect(iconSetDir.existsSync(), isTrue);
+      expect(contentsFile.existsSync(), isTrue);
+
+      final manifest =
+          jsonDecode(contentsFile.readAsStringSync()) as Map<String, dynamic>;
+      final images = (manifest['images'] as List<dynamic>)
+          .cast<Map<String, dynamic>>();
+      expect(images.length, 3);
+
+      String? luminosityOf(Map<String, dynamic> entry) {
+        final appearances = entry['appearances'] as List<dynamic>?;
+        if (appearances == null) return null;
+        for (final item in appearances.cast<Map<String, dynamic>>()) {
+          if (item['appearance'] == 'luminosity') {
+            return item['value'] as String?;
+          }
+        }
+        return null;
+      }
+
+      expect(images.any((entry) => luminosityOf(entry) == null), isTrue);
+      expect(images.any((entry) => luminosityOf(entry) == 'dark'), isTrue);
+      expect(images.any((entry) => luminosityOf(entry) == 'tinted'), isTrue);
+
+      final referenced = <String>{};
+      for (final entry in images) {
+        expect(entry['idiom'], 'universal');
+        expect(entry['platform'], 'ios');
+        expect(entry['size'], '1024x1024');
+        final filename = entry['filename'] as String;
+        referenced.add(filename);
+        final file = File('${iconSetDir.path}/$filename');
+        expect(file.existsSync(), isTrue, reason: 'Missing $filename');
+        expect(file.lengthSync(), greaterThan(0));
+      }
+
+      final diskPngs = iconSetDir
+          .listSync()
+          .whereType<File>()
+          .map((file) => file.uri.pathSegments.last)
+          .where((name) => name.endsWith('.png'))
+          .toSet();
+      expect(diskPngs, equals(referenced));
+    },
+  );
+
+  test(
+    'Android adaptive launcher icon provides Light, Night, and Monochrome layers',
+    () {
+      const resRoot = 'android/app/src/main/res';
+      final dayXml = File('$resRoot/mipmap-anydpi-v26/ic_launcher.xml');
+      final nightXml = File('$resRoot/mipmap-night-anydpi-v26/ic_launcher.xml');
+      final dayBg = File('$resRoot/drawable/ic_launcher_background.xml');
+      final nightBg = File('$resRoot/drawable-night/ic_launcher_background.xml');
+
+      expect(dayXml.existsSync(), isTrue);
+      expect(nightXml.existsSync(), isTrue);
+      expect(dayBg.existsSync(), isTrue);
+      expect(nightBg.existsSync(), isTrue);
+
+      final dayContent = dayXml.readAsStringSync();
+      expect(dayContent, contains('@drawable/ic_launcher_background'));
+      expect(dayContent, contains('@mipmap/ic_launcher_foreground'));
+      expect(dayContent, contains('@mipmap/ic_launcher_monochrome'));
+
+      final nightContent = nightXml.readAsStringSync();
+      expect(nightContent, contains('@drawable/ic_launcher_background'));
+      expect(nightContent, contains('@mipmap/ic_launcher_foreground_dark'));
+      expect(nightContent, contains('@mipmap/ic_launcher_monochrome'));
+
+      for (final density in const ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi', 'xxxhdpi']) {
+        for (final name in const [
+          'ic_launcher.png',
+          'ic_launcher_foreground.png',
+          'ic_launcher_foreground_dark.png',
+          'ic_launcher_monochrome.png',
+        ]) {
+          final file = File('$resRoot/mipmap-$density/$name');
+          expect(file.existsSync(), isTrue, reason: 'Missing mipmap-$density/$name');
+          expect(file.lengthSync(), greaterThan(0));
+        }
+      }
     },
   );
 }
