@@ -109,8 +109,8 @@ void main() {
       expect(store.needsOfficialPortal, isFalse);
       expect(account.accountReads, 0);
       final cached = (await AccountCache(storage).load())!;
-      expect(cached['profile'], _newProfile);
-      expect((cached['favorites'] as List).single['id'], '10');
+      expect(cached.profile?.toJson(), _newProfile);
+      expect(cached.favorites.single.id, '10');
       account.profileLoader = () async => {
         ..._newProfile,
         'displayName': 'reader',
@@ -249,9 +249,9 @@ void main() {
       expect(store.accountSynced, isTrue);
       expect(store.accountNeedsRefresh, sync);
       final cached = (await AccountCache(storage).load())!;
-      expect(cached['profile'], {..._newProfile, 'id': 'READER'});
-      expect((cached['favorites'] as List).single['id'], '10');
-      expect((cached['history'] as List).single['videoId'], '20');
+      expect(cached.profile?.toJson(), {..._newProfile, 'id': 'READER'});
+      expect(cached.favorites.single.id, '10');
+      expect(cached.history.single.videoId, '20');
     });
 
     test('$source isolates collections after switching owners', () async {
@@ -310,7 +310,10 @@ void main() {
       result.complete(null);
       expect(await checking, isFalse);
       expect(store.accountProfile?.toJson(), _newProfile);
-      expect((await AccountCache(storage).load())!['profile'], _newProfile);
+      expect(
+        (await AccountCache(storage).load())!.profile?.toJson(),
+        _newProfile,
+      );
       expect(store.accountNeedsRefresh, isFalse);
     },
   );
@@ -332,7 +335,10 @@ void main() {
     expect(store.accountProfile?.toJson(), _otherProfile);
     expect(store.favorites, isEmpty);
     expect(store.history, isEmpty);
-    expect((await AccountCache(storage).load())!['profile'], _otherProfile);
+    expect(
+      (await AccountCache(storage).load())!.profile?.toJson(),
+      _otherProfile,
+    );
   });
 
   test('logout invalidates an outstanding guest confirmation', () async {
@@ -402,7 +408,10 @@ void main() {
       await syncing;
       expect(store.accountProfile?.displayName, '新暱稱');
       expect(store.favorites, isEmpty);
-      expect((await AccountCache(storage).load())!['profile'], _newProfile);
+      expect(
+        (await AccountCache(storage).load())!.profile?.toJson(),
+        _newProfile,
+      );
       await store.syncAccount();
       expect(store.accountProfile?.displayName, '新暱稱');
     },

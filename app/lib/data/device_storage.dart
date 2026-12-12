@@ -27,6 +27,7 @@ class PreferencesStorage implements BatchDeviceStorage {
   final Future<Directory> Function() _directoryLoader;
   Future<Directory>? _directory;
   final _blobOperations = <String, Future<void>>{};
+  final _clearedLegacyKeys = <String>{};
   static const _blobKeys = {CatalogCache.key, AccountCache.key};
 
   @override
@@ -52,12 +53,13 @@ class PreferencesStorage implements BatchDeviceStorage {
       if (await file.exists()) return file.readAsString();
       final legacy = await _preferences.getString(key);
       if (legacy != null) {
+        _clearedLegacyKeys.remove(key);
         try {
           await _replace(file, legacy);
         } on FileSystemException {
           return legacy;
         }
-        await _preferences.remove(key);
+        await _clearLegacy(key);
       }
       return legacy;
     });
@@ -68,8 +70,13 @@ class PreferencesStorage implements BatchDeviceStorage {
     if (!_blobKeys.contains(key)) return _preferences.setString(key, value);
     return _withBlob(key, (file) async {
       await _replace(file, value);
-      await _preferences.remove(key);
+      if (!_clearedLegacyKeys.contains(key)) await _clearLegacy(key);
     });
+  }
+
+  Future<void> _clearLegacy(String key) async {
+    await _preferences.remove(key);
+    _clearedLegacyKeys.add(key);
   }
 
   Future<T> _withBlob<T>(String key, Future<T> Function(File) action) {
@@ -113,7 +120,8 @@ class PreferencesStorage implements BatchDeviceStorage {
   @override
   Future<void> clearAccountData() async {
     await _withBlob(AccountCache.key, (file) async {
-      await _preferences.remove(AccountCache.key);
+      _clearedLegacyKeys.remove(AccountCache.key);
+      await _clearLegacy(AccountCache.key);
       for (final target in [file, File('${file.path}.tmp')]) {
         if (await target.exists()) await target.delete();
       }
@@ -164,17 +172,25 @@ class AccountSnapshot {
   });
 
   factory AccountSnapshot.fromJson(Json json) {
-    final favorites = (json['favorites'] as List)
-        .map((item) => Anime.fromJson(item as Json))
-        .toList();
-    final history = (json['history'] as List)
-        .map((item) => WatchEntry.fromJson(item as Json))
-        .toList();
-    if (favorites.length > 10000 ||
-        favorites.map((item) => item.id).toSet().length != favorites.length ||
-        history.length > 1000 ||
-        history.map((item) => item.anime.id).toSet().length != history.length) {
-      throw const FormatException('Invalid account snapshot');
+    final rawFavorites = json['favorites'] as List;
+    final rawHistory = json['history'] as List;
+    const invalid = FormatException('Invalid account snapshot');
+    if (rawFavorites.length > 10000 || rawHistory.length > 1000) {
+      throw invalid;
+    }
+    final favorites = <Anime>[];
+    final history = <WatchEntry>[];
+    final favoriteIds = <String>{};
+    final historyIds = <String>{};
+    for (final item in rawFavorites) {
+      final anime = Anime.fromJson(item as Json);
+      if (!favoriteIds.add(anime.id)) throw invalid;
+      favorites.add(anime);
+    }
+    for (final item in rawHistory) {
+      final entry = WatchEntry.fromJson(item as Json);
+      if (!historyIds.add(entry.anime.id)) throw invalid;
+      history.add(entry);
     }
     return AccountSnapshot(
       profile: json['profile'] == null
@@ -202,8 +218,6 @@ class AccountSnapshot {
     if (!collectionsSynced) 'collectionsSynced': false,
     'profileCheckedAt': ?profileCheckedAt,
   };
-
-  dynamic operator [](String key) => toJson()[key];
 }
 
 /// A display-only snapshot. Authentication stays in the native Cookie store.

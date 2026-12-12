@@ -50,8 +50,12 @@ class MemoryStorage implements DeviceStorage {
 }
 
 class _MemoryPreferences implements SharedPreferencesAsync {
+  _MemoryPreferences({this.failFirstRemoval = false});
+
   final values = <String, Object?>{};
   final batchKeys = <Set<String>?>[];
+  final removals = <String>[];
+  final bool failFirstRemoval;
 
   @override
   Future<Map<String, Object?>> getAll({Set<String>? allowList}) async {
@@ -70,7 +74,13 @@ class _MemoryPreferences implements SharedPreferencesAsync {
   Future<void> setString(String key, String value) async => values[key] = value;
 
   @override
-  Future<void> remove(String key) async => values.remove(key);
+  Future<void> remove(String key) async {
+    removals.add(key);
+    if (failFirstRemoval && removals.length == 1) {
+      throw StateError('Preference removal failed');
+    }
+    values.remove(key);
+  }
 
   @override
   Future<Set<String>> getKeys({Set<String>? allowList}) async => values.keys
@@ -842,6 +852,53 @@ void main() {
     expect(() => anime.copyWith(sections: ['unknown']), throwsFormatException);
   });
 
+  test('account cache rejects oversized lists and duplicate anime IDs', () {
+    final anime = catalog.items.first.toJson();
+    final entry = {'anime': anime, 'videoId': '20', 'episodeLabel': '1'};
+    final valid = {
+      'favorites': [anime],
+      'history': [entry],
+    };
+    expect(AccountSnapshot.fromJson(valid).history.single.videoId, '20');
+    for (final invalid in [
+      {
+        ...valid,
+        'favorites': [anime, anime],
+      },
+      {
+        ...valid,
+        'history': [
+          entry,
+          {...entry, 'videoId': '21'},
+        ],
+      },
+      {...valid, 'favorites': List.filled(10001, null)},
+      {...valid, 'history': List.filled(1001, null)},
+    ]) {
+      expect(() => AccountSnapshot.fromJson(invalid), throwsFormatException);
+    }
+  });
+
+  test('file writes retry failed legacy cleanup until it succeeds', () async {
+    final root = await Directory.systemTemp.createTemp('baha-cache-');
+    addTearDown(() => root.delete(recursive: true));
+    final preferences = _MemoryPreferences(failFirstRemoval: true);
+    preferences.values[AccountCache.key] = 'legacy';
+    final disk = PreferencesStorage(
+      preferences: preferences,
+      directoryLoader: () async => root,
+    );
+    await expectLater(disk.write(AccountCache.key, 'first'), throwsStateError);
+    expect(await disk.read(AccountCache.key), 'first');
+    await Future.wait([
+      disk.write(AccountCache.key, 'second'),
+      disk.write(AccountCache.key, 'third'),
+    ]);
+    expect(await disk.read(AccountCache.key), 'third');
+    expect(preferences.removals, [AccountCache.key, AccountCache.key]);
+    expect(preferences.values, isEmpty);
+  });
+
   test(
     'startup batches preferences and migrates legacy caches to files',
     () async {
@@ -875,7 +932,15 @@ void main() {
       }
       await AccountCache(disk).save({'favorites': [], 'history': []});
       expect((await AccountCache(disk).load())!.favorites, isEmpty);
+      expect(
+        preferences.removals,
+        unorderedEquals([CatalogCache.key, AccountCache.key]),
+      );
+      preferences.values[AccountCache.key] = 'legacy';
       await disk.clearAccountData();
+      expect(preferences.removals.last, AccountCache.key);
+      expect(preferences.removals, hasLength(3));
+      expect(preferences.values.containsKey(AccountCache.key), isFalse);
       expect(await AccountCache(disk).load(), isNull);
       expect(await CatalogCache(disk).load(), isNotNull);
       expect(
