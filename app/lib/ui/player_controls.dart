@@ -180,15 +180,72 @@ class PlayerChromeState {
   );
 }
 
-class PlaybackProgressBar extends StatefulWidget {
-  const PlaybackProgressBar({
+abstract class _TimelineControl extends StatefulWidget {
+  const _TimelineControl({
     required this.playback,
     required this.active,
+    required this.scrub,
+    super.key,
+  });
+
+  final ValueListenable<PlaybackState> playback;
+  final ValueListenable<double?> scrub;
+  final bool active;
+}
+
+abstract class _TimelineState<Control extends _TimelineControl>
+    extends State<Control> {
+  void _capture();
+  void _onPlayback();
+  void _onScrub() => _onPlayback();
+
+  void _listen() {
+    if (!widget.active) return;
+    widget.playback.addListener(_onPlayback);
+    widget.scrub.addListener(_onScrub);
+  }
+
+  void _unlisten(Control control) {
+    if (!control.active) return;
+    control.playback.removeListener(_onPlayback);
+    control.scrub.removeListener(_onScrub);
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _capture();
+    _listen();
+  }
+
+  @override
+  void didUpdateWidget(covariant Control oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final changed =
+        oldWidget.playback != widget.playback ||
+        oldWidget.scrub != widget.scrub;
+    if (!changed && oldWidget.active == widget.active) return;
+    _unlisten(oldWidget);
+    if (changed || widget.active) _capture();
+    _listen();
+  }
+
+  @override
+  void dispose() {
+    _unlisten(widget);
+    super.dispose();
+  }
+}
+
+class PlaybackProgressBar extends _TimelineControl {
+  const PlaybackProgressBar({
+    required super.playback,
+    required super.active,
     required this.seekable,
     required this.thumbRadius,
     required this.color,
     required this.label,
-    required this.scrub,
+    required super.scrub,
     required this.onBeginScrub,
     required this.onUpdateScrub,
     required this.onCommitScrub,
@@ -196,12 +253,10 @@ class PlaybackProgressBar extends StatefulWidget {
     super.key,
   });
 
-  final ValueListenable<PlaybackState> playback;
-  final bool active, seekable;
+  final bool seekable;
   final double thumbRadius;
   final Color color;
   final String label;
-  final ValueListenable<double?> scrub;
   final ValueChanged<double> onBeginScrub;
   final ValueChanged<double> onUpdateScrub;
   final VoidCallback onCommitScrub;
@@ -211,40 +266,13 @@ class PlaybackProgressBar extends StatefulWidget {
   State<PlaybackProgressBar> createState() => _PlaybackProgressBarState();
 }
 
-class _PlaybackProgressBarState extends State<PlaybackProgressBar> {
+class _PlaybackProgressBarState extends _TimelineState<PlaybackProgressBar> {
   late PlaybackState _state;
 
   @override
-  void initState() {
-    super.initState();
-    _state = widget.playback.value;
-    if (widget.active) {
-      widget.playback.addListener(_onPlayback);
-      widget.scrub.addListener(_onScrub);
-    }
-  }
+  void _capture() => _state = widget.playback.value;
 
   @override
-  void didUpdateWidget(covariant PlaybackProgressBar oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.playback == widget.playback &&
-        oldWidget.scrub == widget.scrub &&
-        oldWidget.active == widget.active) {
-      return;
-    }
-    if (oldWidget.active) {
-      oldWidget.playback.removeListener(_onPlayback);
-      oldWidget.scrub.removeListener(_onScrub);
-    }
-    if (oldWidget.playback != widget.playback || widget.active) {
-      _state = widget.playback.value;
-    }
-    if (widget.active) {
-      widget.playback.addListener(_onPlayback);
-      widget.scrub.addListener(_onScrub);
-    }
-  }
-
   void _onPlayback() {
     if (!mounted || !widget.active) return;
     final next = widget.playback.value;
@@ -266,18 +294,10 @@ class _PlaybackProgressBarState extends State<PlaybackProgressBar> {
     setState(() => _state = next);
   }
 
+  @override
   void _onScrub() {
     if (!mounted || !widget.active) return;
-    setState(() => _state = widget.playback.value);
-  }
-
-  @override
-  void dispose() {
-    if (widget.active) {
-      widget.playback.removeListener(_onPlayback);
-      widget.scrub.removeListener(_onScrub);
-    }
-    super.dispose();
+    setState(_capture);
   }
 
   @override
@@ -322,19 +342,16 @@ class _PlaybackProgressBarState extends State<PlaybackProgressBar> {
 
 enum PlaybackTimeFormat { position, duration }
 
-class PlaybackTimeText extends StatefulWidget {
+class PlaybackTimeText extends _TimelineControl {
   const PlaybackTimeText({
-    required this.playback,
-    required this.active,
-    required this.scrub,
+    required super.playback,
+    required super.active,
+    required super.scrub,
     required this.style,
     required this.format,
     super.key,
   });
 
-  final ValueListenable<PlaybackState> playback;
-  final bool active;
-  final ValueListenable<double?> scrub;
   final TextStyle style;
   final PlaybackTimeFormat format;
 
@@ -342,7 +359,7 @@ class PlaybackTimeText extends StatefulWidget {
   State<PlaybackTimeText> createState() => _PlaybackTimeTextState();
 }
 
-class _PlaybackTimeTextState extends State<PlaybackTimeText> {
+class _PlaybackTimeTextState extends _TimelineState<PlaybackTimeText> {
   late int _positionSeconds;
   late int _durationSeconds;
 
@@ -356,6 +373,7 @@ class _PlaybackTimeTextState extends State<PlaybackTimeText> {
     return (pos: position.floor(), dur: duration.floor());
   }
 
+  @override
   void _capture() {
     final (:pos, :dur) = _readSeconds();
     _positionSeconds = pos;
@@ -363,38 +381,6 @@ class _PlaybackTimeTextState extends State<PlaybackTimeText> {
   }
 
   @override
-  void initState() {
-    super.initState();
-    _capture();
-    if (widget.active) {
-      widget.playback.addListener(_onPlayback);
-      widget.scrub.addListener(_onPlayback);
-    }
-  }
-
-  @override
-  void didUpdateWidget(covariant PlaybackTimeText oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.playback == widget.playback &&
-        oldWidget.scrub == widget.scrub &&
-        oldWidget.active == widget.active) {
-      return;
-    }
-    if (oldWidget.active) {
-      oldWidget.playback.removeListener(_onPlayback);
-      oldWidget.scrub.removeListener(_onPlayback);
-    }
-    if (oldWidget.playback != widget.playback ||
-        oldWidget.scrub != widget.scrub ||
-        widget.active) {
-      _capture();
-    }
-    if (widget.active) {
-      widget.playback.addListener(_onPlayback);
-      widget.scrub.addListener(_onPlayback);
-    }
-  }
-
   void _onPlayback() {
     if (!mounted || !widget.active) return;
     final (:pos, :dur) = _readSeconds();
@@ -407,15 +393,6 @@ class _PlaybackTimeTextState extends State<PlaybackTimeText> {
       _positionSeconds = pos;
       _durationSeconds = dur;
     });
-  }
-
-  @override
-  void dispose() {
-    if (widget.active) {
-      widget.playback.removeListener(_onPlayback);
-      widget.scrub.removeListener(_onPlayback);
-    }
-    super.dispose();
   }
 
   @override

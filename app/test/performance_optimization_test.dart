@@ -16,6 +16,7 @@ import 'package:baha_plus/ui/danmaku_panel.dart';
 import 'package:baha_plus/ui/glass_settings_menu.dart';
 import 'package:baha_plus/ui/native_http_player.dart';
 import 'package:baha_plus/ui/native_video_surface.dart';
+import 'package:baha_plus/ui/player_controls.dart';
 import 'package:baha_plus/ui/synopsis_section.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -29,6 +30,12 @@ import 'fake_metadata.dart';
 import 'fake_playback.dart';
 import 'native_http_api_test.dart' show HttpFixture;
 import 'native_playback_test.dart' show FakeVideo, sourceJson;
+
+class _TimelineValue<Value> extends ValueNotifier<Value> {
+  _TimelineValue(super.value);
+
+  bool get observed => hasListeners;
+}
 
 PlaybackState _contentState({
   double position = 10,
@@ -44,6 +51,53 @@ PlaybackState _contentState({
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('timeline detaches old and hidden playback and scrub sources', (
+    tester,
+  ) async {
+    final first = _TimelineValue(_contentState());
+    final next = _TimelineValue(_contentState(position: 70));
+    final scrub = _TimelineValue<double?>(null);
+    final nextScrub = _TimelineValue<double?>(90);
+    Future<void> show(
+      _TimelineValue<PlaybackState> playback,
+      _TimelineValue<double?> preview, {
+      bool active = true,
+    }) => tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: PlaybackTimeText(
+          playback: playback,
+          active: active,
+          scrub: preview,
+          style: const TextStyle(),
+          format: PlaybackTimeFormat.position,
+        ),
+      ),
+    );
+
+    await show(first, scrub);
+    expect(find.text('00:10'), findsOneWidget);
+    scrub.value = 22;
+    await tester.pump();
+    expect(find.text('00:22'), findsOneWidget);
+    await show(next, nextScrub);
+    expect(first.observed, isFalse);
+    expect(scrub.observed, isFalse);
+    expect(find.text('01:30'), findsOneWidget);
+    await show(next, nextScrub, active: false);
+    expect(next.observed, isFalse);
+    expect(nextScrub.observed, isFalse);
+    nextScrub.value = null;
+    next.value = _contentState(position: 130);
+    await tester.pump();
+    expect(find.text('01:30'), findsOneWidget);
+    await show(next, nextScrub);
+    expect(find.text('02:10'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    expect(next.observed, isFalse);
+    expect(nextScrub.observed, isFalse);
+  });
 
   test(
     'NativeHttpPlayback suppresses ChangeNotifier spam on routine playback ticks',

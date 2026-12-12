@@ -1661,39 +1661,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     },
   );
 
-  Widget _timeText({
-    required bool active,
-    required PlaybackTimeFormat format,
-    required TextStyle style,
-  }) => PlaybackTimeText(
-    playback: store.playback,
-    active: active,
-    scrub: _scrubPosition,
-    format: format,
-    style: style,
-  );
-
-  Widget _progressBar({
-    Key? key,
-    required bool active,
-    required bool seekable,
-    required double thumbRadius,
-    required Color color,
-  }) => PlaybackProgressBar(
-    key: key,
-    playback: store.playback,
-    active: active,
-    seekable: seekable,
-    thumbRadius: thumbRadius,
-    color: color,
-    label: store.t('playbackProgress'),
-    scrub: _scrubPosition,
-    onBeginScrub: _beginScrub,
-    onUpdateScrub: _updateScrub,
-    onCommitScrub: () => unawaited(_commitScrub()),
-    onCancelScrub: _cancelScrub,
-  );
-
   List<Widget> _fullscreenUtilityActions(
     PlayerChromeState chrome, {
     required bool hasEpisodes,
@@ -1734,20 +1701,61 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final active = !fullscreen || controlsVisible;
     final dark = Theme.of(context).brightness == Brightness.dark;
     final color = fullscreen || dark ? Colors.white : const Color(0xff1c1c1e);
+    final layout = fullscreen ? AppLayout.of(context) : null;
+    final tablet = layout?.isTablet ?? false;
+    final splitBottom = (layout?.width ?? 0) >= 440;
+    final compact =
+        !fullscreen &&
+        (compactInline || MediaQuery.sizeOf(context).width < 360);
+    final double fontSize;
+    final double thumbRadius;
     if (fullscreen) {
-      final layout = AppLayout.of(context);
-      final tablet = layout.isTablet;
-      final splitBottom = layout.width >= 440;
+      fontSize = splitBottom ? (tablet ? 13.5 : 13.0) : 11.5;
+      thumbRadius = tablet ? 6.5 : 5.5;
+    } else {
+      fontSize = compactInline ? 11.5 : (compact ? 12.0 : 12.5);
+      thumbRadius = compactInline ? 6.5 : 7.5;
+    }
+    final timeStyle = TextStyle(
+      color: color,
+      fontSize: fontSize,
+      fontWeight: splitBottom ? FontWeight.w600 : FontWeight.w500,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    final positionText = PlaybackTimeText(
+      playback: store.playback,
+      active: active,
+      scrub: _scrubPosition,
+      format: PlaybackTimeFormat.position,
+      style: timeStyle,
+    );
+    final durationText = PlaybackTimeText(
+      playback: store.playback,
+      active: active,
+      scrub: _scrubPosition,
+      format: PlaybackTimeFormat.duration,
+      style: timeStyle.copyWith(
+        color: color.withValues(alpha: fullscreen ? .76 : .62),
+      ),
+    );
+    final progressBar = PlaybackProgressBar(
+      key: fullscreen ? _fullscreenSliderKey : null,
+      playback: store.playback,
+      active: active,
+      seekable: seekable,
+      thumbRadius: thumbRadius,
+      color: color,
+      label: store.t('playbackProgress'),
+      scrub: _scrubPosition,
+      onBeginScrub: _beginScrub,
+      onUpdateScrub: _updateScrub,
+      onCommitScrub: () => unawaited(_commitScrub()),
+      onCancelScrub: _cancelScrub,
+    );
+    if (fullscreen) {
       final hasEpisodes = (store.playerDetail?.episodes.length ?? 0) > 1;
-      final thumbRadius = tablet ? 6.5 : 5.5;
       final scrubberHeight = thumbRadius * 2 + 16;
       if (!splitBottom) {
-        final timeStyle = TextStyle(
-          color: color,
-          fontSize: 11.5,
-          fontWeight: FontWeight.w500,
-          fontFeatures: const [FontFeature.tabularFigures()],
-        );
         return GlassContainer(
           key: const ValueKey('video-glass-controls'),
           useOwnLayer: true,
@@ -1759,28 +1767,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             children: [
               Padding(
                 padding: const EdgeInsets.only(left: 2, right: 6),
-                child: _timeText(
-                  active: active,
-                  format: PlaybackTimeFormat.position,
-                  style: timeStyle,
-                ),
+                child: positionText,
               ),
-              Expanded(
-                child: _progressBar(
-                  key: _fullscreenSliderKey,
-                  active: active,
-                  seekable: seekable,
-                  thumbRadius: thumbRadius,
-                  color: color,
-                ),
-              ),
+              Expanded(child: progressBar),
               Padding(
                 padding: const EdgeInsets.only(left: 6, right: 4),
-                child: _timeText(
-                  active: active,
-                  format: PlaybackTimeFormat.duration,
-                  style: timeStyle.copyWith(color: color.withValues(alpha: .76)),
-                ),
+                child: durationText,
               ),
               ..._fullscreenUtilityActions(
                 chrome,
@@ -1798,12 +1790,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       final wingSlotWidth = tablet ? 36.0 : 34.0;
       final wingIconSize = tablet ? 19.5 : 18.5;
       final wingGap = tablet ? 12.0 : 10.0;
-      final timeStyle = TextStyle(
-        color: color,
-        fontSize: tablet ? 13.5 : 13.0,
-        fontWeight: FontWeight.w600,
-        fontFeatures: const [FontFeature.tabularFigures()],
-      );
       return Row(
         key: const ValueKey('video-glass-controls'),
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -1816,13 +1802,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             shape: LiquidRoundedSuperellipse(borderRadius: wingHeight / 2),
             settings: _fullscreenWingGlass,
             padding: const EdgeInsets.symmetric(horizontal: 13),
-            child: Center(
-              child: _timeText(
-                active: active,
-                format: PlaybackTimeFormat.position,
-                style: timeStyle,
-              ),
-            ),
+            child: Center(child: positionText),
           ),
           SizedBox(width: wingGap),
           Expanded(
@@ -1835,13 +1815,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               ),
               settings: _fullscreenScrubberGlass,
               padding: EdgeInsets.symmetric(horizontal: tablet ? 14 : 12),
-              child: _progressBar(
-                key: _fullscreenSliderKey,
-                active: active,
-                seekable: seekable,
-                thumbRadius: thumbRadius,
-                color: color,
-              ),
+              child: progressBar,
             ),
           ),
           SizedBox(width: wingGap),
@@ -1856,11 +1830,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
-                _timeText(
-                  active: active,
-                  format: PlaybackTimeFormat.duration,
-                  style: timeStyle.copyWith(color: color.withValues(alpha: .76)),
-                ),
+                durationText,
                 const SizedBox(width: 8),
                 const SizedBox(
                   width: 1,
@@ -1882,14 +1852,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       );
     }
 
-    final compact = compactInline || MediaQuery.sizeOf(context).width < 360;
     final buttonSize = compactInline ? 40.0 : (compact ? 42.0 : 44.0);
-    final timeStyle = TextStyle(
-      color: color,
-      fontSize: compactInline ? 11.5 : (compact ? 12.0 : 12.5),
-      fontWeight: FontWeight.w500,
-      fontFeatures: const [FontFeature.tabularFigures()],
-    );
     final settings = dark
         ? _portraitControlGlassDark
         : _portraitControlGlassLight;
@@ -1908,26 +1871,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         children: [
           Row(
             children: [
-              _timeText(
-                active: active,
-                format: PlaybackTimeFormat.position,
-                style: timeStyle,
-              ),
+              positionText,
               const SizedBox(width: 10),
-              Expanded(
-                child: _progressBar(
-                  active: active,
-                  seekable: seekable,
-                  thumbRadius: compactInline ? 6.5 : 7.5,
-                  color: color,
-                ),
-              ),
+              Expanded(child: progressBar),
               const SizedBox(width: 10),
-              _timeText(
-                active: active,
-                format: PlaybackTimeFormat.duration,
-                style: timeStyle.copyWith(color: color.withValues(alpha: .62)),
-              ),
+              durationText,
             ],
           ),
           Row(
