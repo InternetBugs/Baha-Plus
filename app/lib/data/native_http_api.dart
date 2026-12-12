@@ -388,6 +388,7 @@ class NativeHttpApi {
 
   Future<NativePlaybackSource> source({
     double? position,
+    int preferredQuality = 0,
     bool paused = false,
     double rate = 1,
     bool muted = false,
@@ -416,27 +417,87 @@ class NativeHttpApi {
     final master = NativePlaybackSource.mediaUri(
       (selected.first['src'] as Json)['playlist'],
     );
-    final playlist = await _text('playlist', master);
+    var playlist = await _text('playlist', master);
     final variants = parseVariants(master, playlist);
     // Catalog duration is not a media clock. Use HLS seconds for resume bounds.
-    final mediaUri = variants.values.firstOrNull ?? master;
-    final media = mediaUri == master
-        ? playlist
-        : await _text('media-playlist', mediaUri);
-    final duration = _sumExtinfDuration(media);
-    if (!duration.isFinite || duration <= 0 || duration > 172800) {
-      throw const NativeHttpException('media-duration');
+    final first = variants.values.firstOrNull ?? master;
+    final preferred = variants[preferredQuality];
+    final target = preferred ?? first;
+    final selection = preferredQuality == 0
+        ? PlaylistSelection.automatic
+        : preferred == null
+        ? PlaylistSelection.unavailable
+        : PlaylistSelection.preferred;
+    Future<NativePlaybackSource> readMedia(
+      Uri mediaUri,
+      PlaylistSelection selection,
+    ) async {
+      final media = mediaUri == master
+          ? playlist
+          : await _text(
+              'media-playlist',
+              mediaUri,
+              retryTimeout: target == first,
+            );
+      if (mediaUri != first && !media.trimLeft().startsWith('#EXTM3U')) {
+        throw const NativeHttpException('media-playlist-format');
+      }
+      final duration = _sumExtinfDuration(media);
+      if (!duration.isFinite || duration <= 0 || duration > 172800) {
+        throw const NativeHttpException('media-duration');
+      }
+      return NativePlaybackSource(
+        master: master,
+        variants: variants,
+        playlistSelection: selection,
+        position: (position ?? preparation.position).clamp(0.0, duration),
+        duration: duration,
+        paused: paused,
+        rate: rate,
+        muted: muted,
+        seededPlaylists: {master: playlist, mediaUri: media},
+      );
     }
-    return NativePlaybackSource(
-      master: master,
-      variants: variants,
-      position: (position ?? preparation.position).clamp(0.0, duration),
-      duration: duration,
-      paused: paused,
-      rate: rate,
-      muted: muted,
-      seededPlaylists: {master: playlist, mediaUri: media},
-    );
+
+    if (target == first) return readMedia(first, selection);
+    try {
+      return await readMedia(target, selection);
+    } on NativeHttpException catch (error) {
+      final code = error.code;
+      final unavailable = switch (error.stage) {
+        'media-duration' ||
+        'media-playlist-format' ||
+        'media-playlist-timeout' ||
+        'media-playlist-transport' => true,
+        'media-playlist' =>
+          code == 404 ||
+              code == 410 ||
+              (code != null && code >= 500 && code <= 599),
+        _ => false,
+      };
+      if (!unavailable) rethrow;
+      variants.removeWhere((_, uri) => uri == target);
+      playlist = _withoutVariant(master, playlist, target);
+      return readMedia(first, PlaylistSelection.fallback);
+    }
+  }
+
+  static String _withoutVariant(Uri master, String playlist, Uri failed) {
+    final lines = const LineSplitter().convert(playlist);
+    int? tag;
+    for (var index = 0; index < lines.length; index++) {
+      final line = lines[index].trim();
+      if (line.startsWith('#EXT-X-STREAM-INF:')) {
+        tag = index;
+      } else if (tag != null && line.isNotEmpty && !line.startsWith('#')) {
+        if (master.resolve(line) == failed) {
+          lines[tag] = '';
+          lines[index] = '';
+        }
+        tag = null;
+      }
+    }
+    return lines.join('\n');
   }
 
   static double _sumExtinfDuration(String playlist) {
@@ -768,24 +829,32 @@ class NativeHttpApi {
     }
   }
 
-  static bool _isRetryable(Object error, String stage, int attempt) {
-    if (error is TimeoutException) return attempt < 1;
-    if (error is! NativeHttpException) return false;
-    if (error.stage == '$stage-transport') return attempt < 2;
-    if (error.stage == '$stage-timeout') return attempt < 1;
+  static String? _retryReason(
+    Object error,
+    String stage,
+    int attempt, {
+    required bool retryTimeout,
+  }) {
+    if (error is TimeoutException ||
+        error is NativeHttpException && error.stage == '$stage-timeout') {
+      return retryTimeout && attempt == 0 ? 'timeout' : null;
+    }
+    if (error is! NativeHttpException || attempt >= 2) return null;
+    if (error.stage == '$stage-transport') return 'transport';
     final code = error.code;
     if (error.stage == stage &&
         code != null &&
         (code == 429 || (code >= 500 && code <= 599))) {
-      return attempt < 2;
+      return 'http$code';
     }
-    return false;
+    return null;
   }
 
   Future<String> _text(
     String stage,
     Uri uri, {
     bool sessionAlreadyChecked = false,
+    bool retryTimeout = true,
   }) async {
     if (_disposed) throw const NativeHttpException('disposed');
     final official = const [
@@ -859,7 +928,14 @@ class NativeHttpApi {
         maxRetries: 2,
         shouldRotate: (_) => true,
         retryAfter: (error, attempt) {
-          if (_disposed || !_isRetryable(error, stage, attempt)) return null;
+          if (_disposed) return null;
+          final reason = _retryReason(
+            error,
+            stage,
+            attempt,
+            retryTimeout: retryTimeout,
+          );
+          if (reason == null) return null;
           final base = retryDelay <= timeout ? retryDelay : timeout;
           return base * (attempt == 0 ? 1 : 2);
         },

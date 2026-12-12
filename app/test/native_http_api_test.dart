@@ -594,6 +594,78 @@ void main() {
     },
   );
 
+  for (final (scenario, status, body, failure) in [
+    ('zero duration', 200, '#EXTM3U\n#EXTINF:0,\npart.ts\n', null),
+    ('bad header', 200, 'invalid\n#EXTINF:1200,\npart.ts\n', null),
+    ('server error', 503, 'unavailable', null),
+    ('rate limit', 429, 'limited', 'media-playlist'),
+    ('challenge', 200, '<html>cf-chl-secret</html>', 'verification-required'),
+  ]) {
+    test('preferred playlist handles $scenario', () async {
+      final fixture = HttpFixture(ads: false);
+      fixture.handler = (request) async =>
+          request.url.path.endsWith('/1080.m3u8')
+          ? http.Response(body, status)
+          : fixture.response(request);
+      final api = NativeHttpApi(
+        client: fixture.client,
+        retryDelay: Duration.zero,
+      );
+      addTearDown(api.dispose);
+      await api.prepare('40190');
+      api.consent();
+      final source = api.source(preferredQuality: 1080);
+      if (failure == null) {
+        expect((await source).variants.keys, [360]);
+        expect(fixture.count('360.m3u8'), 1);
+      } else {
+        await expectLater(
+          source,
+          throwsA(
+            isA<NativeHttpException>().having(
+              (error) => error.stage,
+              'stage',
+              failure,
+            ),
+          ),
+        );
+        expect(fixture.count('360.m3u8'), 0);
+      }
+    });
+  }
+
+  for (final timeout in [
+    TimeoutException('media'),
+    const NativeHttpException('media-playlist-timeout'),
+  ]) {
+    test('fixed playlist caps retries for ${timeout.runtimeType}', () async {
+      final fixture = HttpFixture(ads: false);
+      fixture.handler = (request) async {
+        if (request.url.path.endsWith('/1080.m3u8') ||
+            request.url.path.endsWith('/360.m3u8')) {
+          throw timeout;
+        }
+        return fixture.response(request);
+      };
+      final api = fixture.api();
+      addTearDown(api.dispose);
+      await api.prepare('40190');
+      api.consent();
+      await expectLater(
+        api.source(preferredQuality: 1080),
+        throwsA(
+          isA<NativeHttpException>().having(
+            (error) => error.stage,
+            'stage',
+            'media-playlist-timeout',
+          ),
+        ),
+      );
+      expect(fixture.count('1080.m3u8'), 1);
+      expect(fixture.count('360.m3u8'), 1);
+    });
+  }
+
   test('resume bounds use HLS seconds rather than catalog duration', () async {
     final fixture = HttpFixture(ads: false);
     fixture.handler = (request) async {

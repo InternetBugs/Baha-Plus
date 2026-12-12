@@ -6,6 +6,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
+import 'native_http_api_test.dart' show HttpFixture;
+
 final master = Uri.parse('https://bahamut.akamaized.net/show/master.m3u8');
 
 const media = '''#EXTM3U
@@ -36,12 +38,14 @@ void main() {
   late NativeHlsCache cache;
   late http.Client local;
   late List<http.Request> requests;
+  late List<Map<String, int>> summaries;
   late Future<http.Response> Function(http.Request) handle;
 
   setUp(() async {
     directory = await Directory.systemTemp.createTemp('baha-cache-test-');
     local = http.Client();
     requests = [];
+    summaries = [];
     handle = (request) async => http.Response(
       request.url.path.endsWith('.m3u8') ? media : 'segment-data',
       200,
@@ -57,6 +61,7 @@ void main() {
         return handle(request);
       }),
       createDirectory: () async => directory,
+      onSummary: summaries.add,
     );
     await cache.start();
   });
@@ -66,6 +71,77 @@ void main() {
     await cache.close();
     if (await directory.exists()) await directory.delete(recursive: true);
   });
+
+  test(
+    'fixed 1080p reuses the prepared playlist without requesting the first variant',
+    () async {
+      final fixture = HttpFixture(ads: false);
+      final api = fixture.api();
+      addTearDown(api.dispose);
+      await api.prepare('40190');
+      api.consent();
+      final source = await api.source(preferredQuality: 1080);
+      source.seededPlaylists.forEach(cache.seedPlaylist);
+      final target = cache.playlist(source.variants[1080]!);
+      await local.read(target);
+      expect(fixture.count('master.m3u8'), 1);
+      expect(fixture.count('360.m3u8'), 0);
+      expect(fixture.count('1080.m3u8'), 1);
+      expect(requests, isEmpty);
+      await cache.close();
+      expect(summaries.single, {'playlistSeed': 1});
+    },
+  );
+
+  test(
+    'automatic fallback cannot reselect a failed playlist on loopback',
+    () async {
+      final fixture = HttpFixture(ads: false);
+      fixture.handler = (request) async {
+        if (request.url.path.endsWith('/1080.m3u8')) {
+          return http.Response('missing', 404);
+        }
+        return fixture.response(request);
+      };
+      final api = fixture.api();
+      addTearDown(api.dispose);
+      await api.prepare('40190');
+      api.consent();
+      final source = await api.source(preferredQuality: 1080);
+      source.seededPlaylists.forEach(cache.seedPlaylist);
+      final body = await local.read(cache.playlist(source.master));
+      expect(body, isNot(contains('1920x1080')));
+      expect(mediaUris(body).single, cache.playlist(source.variants[360]!));
+      await local.read(mediaUris(body).single);
+      expect(requests, isEmpty);
+      expect(fixture.count('1080.m3u8'), 1);
+      expect(fixture.count('360.m3u8'), 1);
+    },
+  );
+
+  test(
+    'summary counts successful GETs without keys, HEAD or invalid ranges',
+    () async {
+      cache.seedPlaylist(master, media);
+      final root = cache.playlist(master);
+      final part = mediaUris(await local.read(root)).first;
+      await local.read(root);
+      await local.read(part);
+      await cache.pendingWrites;
+      await local.head(part);
+      await local.get(part, headers: {'Range': 'bytes=999-'});
+      await local.get(part, headers: {'Range': 'bytes=2-5'});
+      await cache.close();
+      await cache.close();
+      expect(summaries.single, {
+        'playlistSeed': 1,
+        'playlistMemory': 1,
+        'segmentNetwork': 1,
+        'segmentDisk': 1,
+      });
+      expect(summaries.single.clear, throwsUnsupportedError);
+    },
+  );
 
   test(
     'completed segments survive repeated player requests without CDN traffic',

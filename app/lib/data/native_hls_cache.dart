@@ -78,6 +78,7 @@ class NativeHlsCache {
     required Map<String, String> headers,
     this.onChanged,
     this.onDiagnostic,
+    this.onSummary,
     this.maxBytes = 256 * 1024 * 1024,
     this.retryDelay = const Duration(milliseconds: 200),
     http.Client? client,
@@ -99,6 +100,8 @@ class NativeHlsCache {
   /// Explains a refused resource to the diagnostic log. Only constant texts
   /// and playlist tags are reported: signed URLs, headers and keys never are.
   final void Function(String event, Map<String, Object?> data)? onDiagnostic;
+  final void Function(Map<String, int> counts)? onSummary;
+  final _requestCounts = <String, int>{};
   final int maxBytes;
   final _resources = <String, _Resource>{};
   final _byId = <int, _Resource>{};
@@ -309,6 +312,21 @@ class NativeHlsCache {
           onChanged?.call();
         }
       }
+      final origin = onSummary == null || request.method != 'GET'
+          ? null
+          : switch (resource.kind) {
+              _Kind.playlist when resource.memory != null => 'playlistMemory',
+              _Kind.playlist when resource.pending != null => 'playlistShared',
+              _Kind.playlist when resource.seededPlaylist != null =>
+                'playlistSeed',
+              _Kind.playlist => 'playlistNetwork',
+              _Kind.segment when diskFile != null => 'segmentDisk',
+              _Kind.segment when resource.writeBehind != null =>
+                'segmentMemory',
+              _Kind.segment when resource.pending != null => 'segmentShared',
+              _Kind.segment => 'segmentNetwork',
+              _ => null,
+            };
       final data = diskFile == null ? await _read(resource) : null;
       if (_closed) {
         response.statusCode = HttpStatus.serviceUnavailable;
@@ -360,6 +378,9 @@ class NativeHlsCache {
           await response.addStream(diskFile.openRead(start, end + 1));
         } else {
           response.add(Uint8List.sublistView(data!, start, end + 1));
+        }
+        if (origin != null && !_closed) {
+          _requestCounts[origin] = (_requestCounts[origin] ?? 0) + 1;
         }
       }
     } catch (error) {
@@ -779,6 +800,9 @@ class NativeHlsCache {
     final directory = _directory;
     if (directory != null) {
       await _deleteTemporary(directory);
+    }
+    if (_requestCounts.isNotEmpty) {
+      onSummary?.call(Map.unmodifiable(_requestCounts));
     }
   }
 }

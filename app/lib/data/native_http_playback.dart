@@ -183,7 +183,9 @@ class NativeHttpPlayback extends ChangeNotifier {
 
   Future<void> _content(int revision) async {
     _publish(const PlaybackState());
+    final deferred = preferredQuality != 0 && !NativePlayback.usesSessionCache;
     final source = await api.source(
+      preferredQuality: deferred ? 0 : preferredQuality,
       position: (checkpoint?['position'] as num?)?.toDouble(),
       rate: (checkpoint?['rate'] as num?)?.toDouble() ?? 1,
       muted: checkpoint?['muted'] == true,

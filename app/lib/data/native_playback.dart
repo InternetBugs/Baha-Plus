@@ -8,6 +8,8 @@ import 'app_diagnostics.dart';
 import 'native_download_speed.dart';
 import 'native_hls_cache.dart';
 
+enum PlaylistSelection { automatic, preferred, unavailable, fallback }
+
 class NativePlaybackSource {
   static const validRates = [.5, .75, 1.0, 1.25, 1.5, 1.75, 2.0];
 
@@ -19,6 +21,7 @@ class NativePlaybackSource {
     required this.rate,
     required this.paused,
     required this.muted,
+    this.playlistSelection = PlaylistSelection.automatic,
     Map<Uri, String> seededPlaylists = const {},
   }) : variants = Map.unmodifiable(variants),
        seededPlaylists = Map.unmodifiable(seededPlaylists) {
@@ -39,6 +42,7 @@ class NativePlaybackSource {
     Map<Uri, String> seededPlaylists = const {},
   }) : master = mediaUri(json['master']),
        variants = parseVariants(json['variants']),
+       playlistSelection = PlaylistSelection.automatic,
        position = (json['position'] as num).toDouble(),
        duration = (json['duration'] as num).toDouble(),
        rate = (json['rate'] as num).toDouble(),
@@ -62,6 +66,7 @@ class NativePlaybackSource {
 
   final Uri master;
   final Map<int, Uri> variants;
+  final PlaylistSelection playlistSelection;
   final Map<Uri, String> seededPlaylists;
   final double position, duration, rate;
   final bool paused, muted;
@@ -147,6 +152,9 @@ class _QueuedSeek {
 /// AVPlayer/ExoPlayer owns the video surface and actual media clock.
 /// Media URLs never enter logs or preferences.
 class NativePlayback extends ChangeNotifier {
+  static bool get usesSessionCache =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS;
+
   NativePlayback({
     required this.document,
     required this.source,
@@ -326,8 +334,7 @@ class NativePlayback extends ChangeNotifier {
   }
 
   Future<void> initialize(int preferredQuality) async {
-    if (_cacheFactory != null ||
-        (!kIsWeb && defaultTargetPlatform == TargetPlatform.iOS)) {
+    if (_cacheFactory != null || usesSessionCache) {
       final cache = _cache =
           _cacheFactory?.call() ??
           NativeHlsCache(
