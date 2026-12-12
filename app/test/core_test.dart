@@ -168,6 +168,16 @@ void main() {
       jsonDecode(File('test/fixtures/catalog.json').readAsStringSync()) as Json;
   final catalog = Catalog.fromJson(fixture);
 
+  test('positive IDs are limited to ten digits without a leading zero', () {
+    for (final value in ['1', '40190', '9999999999']) {
+      expect(OfficialSite.validPositiveId(value), isTrue);
+    }
+    for (final value in ['', '0', '01', '-1', '1.0', '10000000000', '１']) {
+      expect(OfficialSite.validPositiveId(value), isFalse);
+    }
+    expect(OfficialSite.validId('01'), isTrue);
+  });
+
   test(
     'logout clears local account data and requests native logout without a browser',
     () async {

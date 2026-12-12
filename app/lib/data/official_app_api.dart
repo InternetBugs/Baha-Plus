@@ -34,7 +34,6 @@ class OfficialAppApi {
   }
 
   static const maxResponseBytes = 2000000;
-  static final _videoId = RegExp(r'^[1-9][0-9]{0,9}$');
 
   final String? _userAgent;
   final Duration timeout;
@@ -210,7 +209,7 @@ class OfficialAppApi {
   }
 
   static void _validateVideoId(String videoId) {
-    if (!_videoId.hasMatch(videoId)) {
+    if (!OfficialSite.validPositiveId(videoId)) {
       throw const OfficialAppApiException('invalid-video-id');
     }
   }
@@ -434,7 +433,7 @@ class OfficialAppMetadata {
             ? _label(record['volume'], 100)
             : _episodeCount.firstMatch(info)?.group(0);
         final latestVideo =
-            videoId != null && OfficialAppApi._videoId.hasMatch(videoId)
+            videoId != null && OfficialSite.validPositiveId(videoId)
             ? videoId
             : null;
         final views = _views(record['popular']);
@@ -538,7 +537,7 @@ class OfficialAppMetadata {
           'title': OfficialAppVideo._text(entry['title'], 499, required: true),
           'cover': cover,
           'poster': cover,
-          if (videoId != null && OfficialAppApi._videoId.hasMatch(videoId))
+          if (videoId != null && OfficialSite.validPositiveId(videoId))
             'latestVideoId': videoId,
           'episodeLabel': _episodeCount.firstMatch(info)?.group(0),
           'views': _views(entry['popular']),
@@ -622,7 +621,7 @@ class OfficialAppMetadata {
     }
     final content = OfficialAppVideo._text(anime['content'], 200000);
     final rawFanId = '${anime['fanId']}';
-    final fanId = OfficialAppApi._videoId.hasMatch(rawFanId) ? rawFanId : null;
+    final fanId = OfficialSite.validPositiveId(rawFanId) ? rawFanId : null;
     return AnimeDetail.fromJson(
       {
         'title': OfficialAppVideo._text(
@@ -719,7 +718,7 @@ class OfficialAppVideo {
 
   static String _id(dynamic value) {
     final text = value?.toString() ?? '';
-    if (!OfficialAppApi._videoId.hasMatch(text)) {
+    if (!OfficialSite.validPositiveId(text)) {
       throw const FormatException('Invalid App video identifier');
     }
     return text;

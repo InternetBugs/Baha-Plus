@@ -237,7 +237,6 @@ class NativeHttpApi {
   String _device = '', _video = '';
   NativeHttpPreparation? _preparation;
 
-  static final _videoIdPattern = RegExp(r'^[1-9][0-9]{0,9}$');
   static final _adBlockPattern = RegExp(
     r'function\s*\([^)]*\)\s*\{.*?var\s+adlist\s*=\s*(\[\[.*?]]);',
     dotAll: true,
@@ -249,7 +248,7 @@ class NativeHttpApi {
   static final _controlCharPattern = RegExp(r'[\x00-\x20\x7f]');
 
   Future<NativeHttpPreparation> prepare(String videoId) async {
-    if (!_videoIdPattern.hasMatch(videoId) || _video.isNotEmpty) {
+    if (!OfficialSite.validPositiveId(videoId) || _video.isNotEmpty) {
       throw const NativeHttpException('video-id');
     }
     _video = videoId;

@@ -68,7 +68,6 @@ class NativeAccountApi {
   static final _validLogoutToken = RegExp(r'^[A-Za-z0-9_-]{16,256}$');
 
   static final _id = RegExp(r'^[1-9][0-9]{0,19}$');
-  static final _videoId = RegExp(r'^[1-9][0-9]{0,9}$');
   static final _gather = RegExp(r'toggleGather\(\s*(\d+)\s*,\s*(\d+)\s*,');
   static final _invalidToken = RegExp(r'[<>\r\n]');
   static final _messageId = RegExp(r'^[0-9]{1,20}$');
@@ -271,7 +270,7 @@ class NativeAccountApi {
           img?.attributes['data-src'] ?? img?.attributes['src'],
         );
         if (id == null ||
-            !_videoId.hasMatch(id) ||
+            !OfficialSite.validPositiveId(id) ||
             title == null ||
             title.isEmpty ||
             cover == null) {
@@ -284,7 +283,7 @@ class NativeAccountApi {
           'poster': cover,
           if (href.host == 'ani.gamer.com.tw' &&
               href.path == '/animeVideo.php' &&
-              _videoId.hasMatch(href.queryParameters['sn'] ?? ''))
+              OfficialSite.validPositiveId(href.queryParameters['sn'] ?? ''))
             'latestVideoId': href.queryParameters['sn'],
           'sections': <String>[],
         };
@@ -370,7 +369,7 @@ class NativeAccountApi {
             'progressLabel':
                 '${seconds ~/ 60}:${(seconds % 60).toString().padLeft(2, '0')}',
           if (watched != null) 'watchedAt': watched.toUtc().toIso8601String(),
-          if (_videoId.hasMatch(next) && next != '${row['videoSn']}')
+          if (OfficialSite.validPositiveId(next) && next != '${row['videoSn']}')
             'nextVideoId': next,
         };
         records[id] = WatchEntry.fromJson(item);
@@ -522,7 +521,7 @@ class NativeAccountApi {
     Json result;
     switch (action) {
       case 'comments':
-        if (!_videoId.hasMatch('${args['videoId']}') ||
+        if (!OfficialSite.validPositiveId('${args['videoId']}') ||
             !const [0, 1].contains(args['order']) ||
             args['page'] is! int ||
             (args['page'] as int) < 0 ||
@@ -593,7 +592,7 @@ class NativeAccountApi {
             final videoIds = uri.queryParametersAll['sn'];
             if (videoIds == null ||
                 videoIds.length != 1 ||
-                !_videoId.hasMatch(videoIds.single)) {
+                !OfficialSite.validPositiveId(videoIds.single)) {
               continue;
             }
             final videoId = videoIds.single;
@@ -640,7 +639,7 @@ class NativeAccountApi {
           'items': items.values.toList(),
         };
       case 'notification-target':
-        if (!_videoId.hasMatch('${args['videoId']}')) {
+        if (!OfficialSite.validPositiveId('${args['videoId']}')) {
           throw const CommunityException('input');
         }
         final document = await parseOfficialHtml(
@@ -669,7 +668,7 @@ class NativeAccountApi {
         };
         result = {'ok': true, 'anime': Anime.fromJson(anime)};
       case 'comment-send':
-        if (!_videoId.hasMatch('${args['videoId']}') ||
+        if (!OfficialSite.validPositiveId('${args['videoId']}') ||
             !_id.hasMatch('${args['messageId']}') ||
             (args['commentId'] != null &&
                 !_id.hasMatch('${args['commentId']}')) ||

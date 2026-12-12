@@ -14,6 +14,8 @@ class OfficialSite {
   static final _secureRandom = Random.secure();
 
   static bool validId(String value) => _id.hasMatch(value);
+  static bool validPositiveId(String value) =>
+      validId(value) && !value.startsWith('0');
   static bool allowedNavigation(Uri url) =>
       url.scheme == 'https' &&
       (url.host == 'gamer.com.tw' || url.host.endsWith('.gamer.com.tw'));

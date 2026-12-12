@@ -26,7 +26,6 @@ class NativeDanmakuSender {
   static final _token = Uri.https('ani.gamer.com.tw', '/ajax/getCSRFToken.php');
   static final _send = Uri.https('ani.gamer.com.tw', '/ajax/danmuSet.php');
   static final _owner = RegExp(r'^[A-Za-z0-9_-]{1,64}$');
-  static final _videoId = RegExp(r'^[1-9][0-9]{0,9}$');
   static final _color = RegExp(r'^#[0-9a-fA-F]{6}$');
   static final _invalidToken = RegExp(r'[<>\r\n]');
   static final _danmakuId = RegExp(r'^[1-9][0-9]{0,19}$');
@@ -51,7 +50,7 @@ class NativeDanmakuSender {
   }) async {
     if (_disposed) throw const CommunityException('unavailable');
     if (_sending) throw const CommunityException('busy');
-    if (!_videoId.hasMatch(videoId) ||
+    if (!OfficialSite.validPositiveId(videoId) ||
         !DanmakuSettings.validMessage(text) ||
         !_color.hasMatch(color) ||
         !const [0, 1, 2].contains(position) ||
