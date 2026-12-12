@@ -17,6 +17,7 @@ import 'app_updates.dart';
 import 'app_diagnostics.dart';
 import 'native_http_api.dart';
 import 'native_http_playback.dart';
+import 'playback_metrics.dart';
 import 'native_danmaku_sender.dart';
 import 'native_account_api.dart';
 import 'official_cookie_rotation.dart';
@@ -1860,6 +1861,12 @@ class AppStore extends ChangeNotifier {
 
   Future<void> play(Anime anime, {Episode? episode}) async {
     if (loggingOut || _disposed) return;
+    final metrics = PlaybackMetrics.start(
+      diagnostics,
+      nativeHttpPlayback == null
+          ? PlaybackEntry.open
+          : PlaybackEntry.switchEpisode,
+    );
     _lastGoodPlayback = null;
     if (playingAnime?.id != anime.id) {
       playerDetail = selectedAnime?.id == anime.id ? detail : null;
@@ -1873,12 +1880,13 @@ class AppStore extends ChangeNotifier {
         playerDetail?.episodes.firstOrNull?.id;
     playingVideoId = videoId;
     playback.value = const PlaybackState();
-    await _openNativeHttp(anime, videoId ?? '');
+    await _openNativeHttp(anime, videoId ?? '', metrics: metrics);
   }
 
   Future<void> _openNativeHttp(
     Anime anime,
     String videoId, {
+    required PlaybackMetrics? metrics,
     Json? checkpoint,
   }) async {
     final previous = nativeHttpPlayback;
@@ -1899,6 +1907,7 @@ class AppStore extends ChangeNotifier {
       document: document,
       videoId: videoId,
       preferredQuality: _preferredQuality,
+      metrics: metrics,
       skipAgeConfirmation: skipAgeConfirmation,
       checkpoint: checkpoint,
       diagnostics: diagnostics,
@@ -1988,6 +1997,7 @@ class AppStore extends ChangeNotifier {
       await _openNativeHttp(
         playingAnime!,
         playingVideoId ?? '',
+        metrics: PlaybackMetrics.start(diagnostics, PlaybackEntry.retry),
         checkpoint: _lastGoodPlayback == null
             ? null
             : {

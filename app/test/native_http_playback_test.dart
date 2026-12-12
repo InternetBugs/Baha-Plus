@@ -9,6 +9,7 @@ import 'package:baha_plus/data/app_store.dart';
 import 'package:baha_plus/data/app_updates.dart';
 import 'package:baha_plus/data/native_http_api.dart';
 import 'package:baha_plus/data/native_http_playback.dart';
+import 'package:baha_plus/data/playback_metrics.dart';
 import 'package:baha_plus/main.dart';
 import 'package:baha_plus/ui/native_http_player.dart';
 import 'package:baha_plus/ui/native_video_surface.dart';
@@ -28,6 +29,18 @@ import 'fake_account.dart';
 import 'native_http_api_test.dart' show HttpFixture;
 import 'native_danmaku_sender_test.dart' show DanmakuSendFixture, communityCode;
 import 'native_playback_test.dart' show FakeVideo;
+
+class _TimingLog extends AppDiagnostics {
+  final entries = <Map<String, Object?>>[];
+
+  @override
+  bool get enabled => true;
+
+  @override
+  void record(String event, [Map<String, Object?> data = const {}]) {
+    if (event == 'player.timing') entries.add(data);
+  }
+}
 
 Future<AppStore> nativeSendingStore(DanmakuSendFixture sender) async {
   final fixture = HttpFixture(ads: false);
@@ -72,6 +85,8 @@ void main() {
     'authorization overlaps previous release while decoder install waits',
     () async {
       final fixture = HttpFixture(ads: false);
+      final log = _TimingLog();
+      addTearDown(log.dispose);
       final release = Completer<void>();
       final playlistRequested = Completer<void>();
       fixture.handler = (request) async {
@@ -84,7 +99,8 @@ void main() {
         document: 'next-episode',
         videoId: '40190',
         preferredQuality: 360,
-        diagnostics: AppDiagnostics.instance,
+        diagnostics: log,
+        metrics: PlaybackMetrics.start(log, PlaybackEntry.switchEpisode),
         api: fixture.api(),
         onState: (_) {},
         skipAgeConfirmation: true,
@@ -105,8 +121,218 @@ void main() {
         greaterThan(paths.lastIndexOf('/ajax/checklock.php')),
       );
       expect(session.state.canControl, isTrue);
+      expect(log.entries.map((entry) => entry['stage']), [
+        'request',
+        'prepared',
+        'consent',
+        'content',
+        'sourceReady',
+        'previousReleased',
+        'initializing',
+        'initialized',
+        'activated',
+      ]);
+      expect(log.entries[5]['waitMs'], isNonNegative);
+      expect(log.entries.last['contentMs'], isNonNegative);
+      expect(log.entries.last['entry'], 'switchEpisode');
+      expect(log.entries.toString(), isNot(contains('next-episode')));
     },
   );
+
+  testWidgets('only a rendered frame on the current surface counts', (
+    tester,
+  ) async {
+    const channel = MethodChannel('app.bahaplus.mobile/playback_download');
+    final messenger = tester.binding.defaultBinaryMessenger;
+    var probes = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      if (call.method != 'frameReady') return null;
+      return ++probes > 1;
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final log = _TimingLog();
+    addTearDown(log.dispose);
+    final fixture = HttpFixture(ads: false);
+    final session = NativeHttpPlayback(
+      document: 'private-document',
+      videoId: '40190',
+      preferredQuality: 0,
+      diagnostics: log,
+      metrics: PlaybackMetrics.start(log, PlaybackEntry.open),
+      api: fixture.api(),
+      skipAgeConfirmation: true,
+      onState: (_) {},
+    );
+    late Future<void> preparing;
+    late Completer<void> approve;
+    await tester.runAsync(() async {
+      final checking = Completer<void>();
+      approve = Completer<void>();
+      fixture.handler = (request) async {
+        if (request.url.path.endsWith('/checklock.php') &&
+            !checking.isCompleted) {
+          checking.complete();
+          await approve.future;
+        }
+        return fixture.response(request);
+      };
+      preparing = session.prepare();
+      await checking.future;
+    });
+    final player = session.player!;
+    Widget surface() => Directionality(
+      textDirection: TextDirection.ltr,
+      child: NativeVideoSurface(
+        playback: player,
+        danmaku: const [],
+        settings: const DanmakuSettings(),
+      ),
+    );
+    final frames = log.entries.where((entry) => entry['stage'] == 'firstFrame');
+    await tester.pumpWidget(surface());
+    await tester.pump(const Duration(seconds: 6));
+    expect(probes, 0);
+    await tester.runAsync(() async {
+      approve.complete();
+      await preparing;
+    });
+    await tester.pump();
+    expect(probes, 1);
+    expect(frames, isEmpty);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(frames, hasLength(1));
+    await tester.pumpWidget(const SizedBox());
+    await tester.pumpWidget(surface());
+    expect(probes, 2);
+    expect(log.entries.toString(), isNot(contains('m3u8')));
+    await tester.pumpWidget(const SizedBox());
+    await tester.runAsync(session.close);
+  });
+
+  test('a late frame from a closed session is ignored', () async {
+    const channel = MethodChannel('app.bahaplus.mobile/playback_download');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final frame = Completer<bool>();
+    messenger.setMockMethodCallHandler(channel, (_) => frame.future);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final log = _TimingLog();
+    addTearDown(log.dispose);
+    final metrics = PlaybackMetrics.start(log, PlaybackEntry.retry)!;
+    metrics.activated(ad: false, paused: false);
+    final pending = metrics.observeFrame('private', () => true);
+    metrics.close();
+    frame.complete(true);
+    await pending;
+    expect(log.entries.last['stage'], 'activated');
+  });
+
+  test('a frame waits for content activation even after an ad', () async {
+    const channel = MethodChannel('app.bahaplus.mobile/playback_download');
+    final messenger =
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    var probes = 0;
+    messenger.setMockMethodCallHandler(channel, (call) async => ++probes > 0);
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    final log = _TimingLog();
+    addTearDown(log.dispose);
+    final metrics = PlaybackMetrics.start(log, PlaybackEntry.open)!;
+    metrics.activated(ad: true, paused: false);
+    final pending = metrics.observeFrame('private', () => true);
+    await Future<void>.delayed(Duration.zero);
+    expect(probes, 0);
+    metrics.activated(ad: false, paused: false);
+    await pending;
+    expect(probes, 1);
+    expect(log.entries.last['stage'], 'firstFrame');
+    expect(log.entries.last['elapsedMs'], greaterThanOrEqualTo(0));
+  });
+
+  test('a missing native probe never substitutes a first frame', () async {
+    final log = _TimingLog();
+    addTearDown(log.dispose);
+    final metrics = PlaybackMetrics.start(log, PlaybackEntry.open)!;
+    metrics.activated(ad: false, paused: false);
+    await metrics.observeFrame('private', () => true);
+    expect(log.entries.last['stage'], 'frameUnavailable');
+    expect(log.entries.toString(), isNot(contains('private')));
+  });
+
+  test('playback timing is opt-in', () {
+    final log = AppDiagnostics();
+    addTearDown(log.dispose);
+    final metrics = PlaybackMetrics.start(log, PlaybackEntry.open);
+    expect(metrics != null, const bool.fromEnvironment('BAHA_DIAGNOSTICS'));
+  });
+
+  for (final (platform, quality, status, expected, selection) in [
+    (TargetPlatform.iOS, 1080, 200, 1080, 'preferred'),
+    (TargetPlatform.iOS, 360, 200, 360, 'preferred'),
+    (TargetPlatform.iOS, 1080, 404, 0, 'fallback'),
+    (TargetPlatform.iOS, 1080, 403, -1, null),
+    (TargetPlatform.iOS, 720, 200, 0, 'unavailable'),
+    (TargetPlatform.iOS, 0, 200, 0, 'automatic'),
+    (TargetPlatform.android, 1080, 200, 1080, 'deferred'),
+    (TargetPlatform.android, 720, 200, 0, 'deferred'),
+  ]) {
+    test('$platform selects $quality with media status $status', () async {
+      debugDefaultTargetPlatformOverride = platform;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      final fixture = HttpFixture(ads: false);
+      fixture.handler = (request) async {
+        if (request.url.path.endsWith('/1080.m3u8')) {
+          return http.Response(
+            '#EXTM3U\n#EXTINF:1199,\npart.ts\n#EXT-X-ENDLIST\n',
+            status,
+          );
+        }
+        return fixture.response(request);
+      };
+      final log = _TimingLog();
+      addTearDown(log.dispose);
+      final session = NativeHttpPlayback(
+        document: 'quality',
+        videoId: '40190',
+        preferredQuality: quality,
+        checkpoint: {'position': 1199.5},
+        skipAgeConfirmation: true,
+        diagnostics: log,
+        metrics: PlaybackMetrics.start(log, PlaybackEntry.open),
+        api: fixture.api(),
+        onState: (_) {},
+      );
+      addTearDown(session.close);
+      await session.prepare();
+      final targeted = platform == TargetPlatform.iOS && quality == 1080;
+      expect(fixture.count('1080.m3u8'), targeted ? 1 : 0);
+      expect(fixture.count('360.m3u8'), targeted && status != 404 ? 0 : 1);
+      final ready = log.entries.where(
+        (entry) => entry['stage'] == 'sourceReady',
+      );
+      if (status == 403) {
+        expect(ready, isEmpty);
+        expect(session.failureCode, 403);
+        expect(video.sources, isEmpty);
+        return;
+      }
+      expect(ready.single['selection'], selection);
+      expect(ready.single['fallback'], selection == 'fallback');
+      expect(session.failureStage, isNull);
+      expect(session.state.quality, expected);
+      final source = session.player!.source;
+      if (status == 404) {
+        expect(source.variants, isNot(contains(1080)));
+        expect(session.preferredQuality, 1080);
+      }
+      final selected = targeted && status == 200;
+      expect(source.duration, selected ? 1199 : 1200);
+      expect(source.position, selected ? 1199 : 1199.5);
+      expect(
+        source.seededPlaylists,
+        contains(source.variants[selected ? 1080 : 360]),
+      );
+    });
+  }
 
   for (final closing in [false, true]) {
     test(
@@ -955,6 +1181,7 @@ void main() {
         });
         await tester.pump();
       }
+
       await submit();
       expect(find.text('原生發送草稿'), findsOneWidget);
       expect(

@@ -15,6 +15,7 @@ import 'http_pool.dart';
 import 'native_playback.dart';
 import 'official_cookie_rotation.dart';
 import 'official_user_agent.dart';
+import 'playback_metrics.dart';
 
 class NativeHttpException implements Exception {
   const NativeHttpException(this.stage, [this.code]);
@@ -201,6 +202,7 @@ class NativeHttpApi {
     this.timeout = const Duration(seconds: 15),
     this.retryDelay = const Duration(milliseconds: 250),
     this.onEvent,
+    this.metrics,
     Future<NativeHttpCookieJar> Function()? cookieLoader,
     String? userAgent,
     String? mediaUserAgent,
@@ -222,6 +224,7 @@ class NativeHttpApi {
   final Duration timeout;
   final Duration retryDelay;
   final void Function(String stage, int? code)? onEvent;
+  final PlaybackMetrics? metrics;
   final Future<NativeHttpCookieJar> Function()? _cookieLoader;
   static final cookieURLs = List<Uri>.unmodifiable([
     Uri.https('ani.gamer.com.tw', '/animeVideo.php'),
@@ -271,6 +274,7 @@ class NativeHttpApi {
         if (imported != _cookies) imported?.clear();
       }
     }
+    metrics?.mark('sessionReady');
     await _text(
       'page',
       _web('/animeVideo.php', {'sn': _video}),

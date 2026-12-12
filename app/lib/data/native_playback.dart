@@ -7,6 +7,7 @@ import '../core/playback_state.dart';
 import 'app_diagnostics.dart';
 import 'native_download_speed.dart';
 import 'native_hls_cache.dart';
+import 'playback_metrics.dart';
 
 enum PlaylistSelection { automatic, preferred, unavailable, fallback }
 
@@ -165,11 +166,13 @@ class NativePlayback extends ChangeNotifier {
     this.initializeTimeout = const Duration(seconds: 35),
     this.retryDelay = const Duration(milliseconds: 300),
     AppDiagnostics? diagnostics,
+    this.metrics,
     NativeHlsCache Function()? cacheFactory,
   }) : diagnostics = diagnostics ?? AppDiagnostics.instance,
        _cacheFactory = cacheFactory;
 
   final AppDiagnostics diagnostics;
+  final PlaybackMetrics? metrics;
   final String document, userAgent;
 
   /// Media CDN identity, kept apart from the official-site [userAgent].
@@ -341,6 +344,9 @@ class NativePlayback extends ChangeNotifier {
             headers: _mediaHeaders,
             onChanged: _publish,
             onDiagnostic: diagnostics.record,
+            onSummary: metrics == null
+                ? null
+                : (counts) => metrics!.mark('cache', counts),
           );
       try {
         source.seededPlaylists.forEach(cache.seedPlaylist);

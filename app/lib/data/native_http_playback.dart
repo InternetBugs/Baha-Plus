@@ -10,6 +10,7 @@ import '../core/playback_state.dart';
 import 'app_diagnostics.dart';
 import 'native_http_api.dart';
 import 'native_playback.dart';
+import 'playback_metrics.dart';
 
 /// Owns one HTTP authorization session and one decoder, without a browser.
 class NativeHttpPlayback extends ChangeNotifier {
@@ -17,6 +18,7 @@ class NativeHttpPlayback extends ChangeNotifier {
     required this.document,
     required this.videoId,
     required this.preferredQuality,
+    this.metrics,
     required this.onState,
     required this.diagnostics,
     this.skipAgeConfirmation = false,
@@ -29,6 +31,7 @@ class NativeHttpPlayback extends ChangeNotifier {
            api ??
            NativeHttpApi(
              cookieLoader: cookieLoader,
+             metrics: metrics,
              onEvent: (stage, code) {
                diagnostics.record('player.http', {
                  'stage': stage,
@@ -45,6 +48,7 @@ class NativeHttpPlayback extends ChangeNotifier {
   final bool skipAgeConfirmation;
   final void Function(PlaybackState) onState;
   final AppDiagnostics diagnostics;
+  final PlaybackMetrics? metrics;
   final Json? checkpoint;
   final NativeHttpApi api;
   List<NativeDanmaku> _danmaku = const [];
@@ -112,6 +116,7 @@ class NativeHttpPlayback extends ChangeNotifier {
     try {
       final result = await api.prepare(videoId);
       if (!_live(revision)) return;
+      metrics?.mark('prepared', {'hasAd': result.ad != null});
       preparation = result;
       if (skipAgeConfirmation) {
         await consent();
@@ -132,6 +137,7 @@ class NativeHttpPlayback extends ChangeNotifier {
     _publish(const PlaybackState());
     try {
       api.consent();
+      metrics?.mark('consent');
       final ad = preparation!.ad;
       if (ad != null) {
         _ad = true;
@@ -182,6 +188,7 @@ class NativeHttpPlayback extends ChangeNotifier {
   }
 
   Future<void> _content(int revision) async {
+    metrics?.mark('content');
     _publish(const PlaybackState());
     final deferred = preferredQuality != 0 && !NativePlayback.usesSessionCache;
     final source = await api.source(
@@ -192,6 +199,10 @@ class NativeHttpPlayback extends ChangeNotifier {
       paused: checkpoint?['paused'] == true,
     );
     if (!_live(revision)) return;
+    metrics?.mark('sourceReady', {
+      'selection': deferred ? 'deferred' : source.playlistSelection.name,
+      'fallback': source.playlistSelection == PlaylistSelection.fallback,
+    });
     await _install(
       source,
       revision,
@@ -278,7 +289,13 @@ class NativeHttpPlayback extends ChangeNotifier {
     int revision, {
     Future<void> Function()? beforePlay,
   }) async {
-    if (_waitBeforeInstall case final pending?) await pending;
+    if (_waitBeforeInstall case final pending?) {
+      final timing = metrics;
+      final start = timing?.elapsedMs ?? 0;
+      await pending;
+      if (!_live(revision)) return;
+      timing?.mark('previousReleased', {'waitMs': timing.elapsedMs - start});
+    }
     _waitBeforeInstall = null;
     if (!_live(revision)) return;
     final old = player;
@@ -294,12 +311,14 @@ class NativeHttpPlayback extends ChangeNotifier {
     }
     if (!_live(revision)) return;
     if (beforePlay != null) _ad = false;
+    metrics?.mark('initializing', {'ad': _ad});
     final next = NativePlayback(
       document: document,
       source: source,
       userAgent: api.userAgent,
       mediaUserAgent: api.mediaUserAgent,
       diagnostics: diagnostics,
+      metrics: _ad ? null : metrics,
       onState: _mediaChanged,
       viewType: !_ad && !kIsWeb && defaultTargetPlatform == TargetPlatform.iOS
           ? VideoViewType.platformView
@@ -314,6 +333,7 @@ class NativeHttpPlayback extends ChangeNotifier {
       throw const NativeHttpException('media-init');
     }
     if (!_live(revision)) return;
+    metrics?.mark('initialized', {'ad': _ad, 'quality': next.state.quality});
     await beforePlay?.call();
     if (!_live(revision)) return;
     final clock = _ad ? adWatch : watch;
@@ -333,6 +353,7 @@ class NativeHttpPlayback extends ChangeNotifier {
       },
     );
     if (!_live(revision)) return;
+    metrics?.activated(ad: _ad, paused: next.state.paused);
     _timer?.cancel();
     _timer = Timer.periodic(const Duration(milliseconds: 250), (_) => _tick());
   }
@@ -597,6 +618,8 @@ class NativeHttpPlayback extends ChangeNotifier {
         : const NativeHttpException('protocol-format');
     failureStage = failure.stage;
     failureCode = failure.code;
+    metrics?.mark('failed');
+    metrics?.close();
     _timer?.cancel();
     _seekReportTimer?.cancel();
     unawaited(player?.pause().catchError((Object _) {}));
@@ -618,6 +641,7 @@ class NativeHttpPlayback extends ChangeNotifier {
 
   Future<void> _close() async {
     if (_disposed) return released;
+    metrics?.close();
     _seekReportTimer?.cancel();
     try {
       await player?.pause();
@@ -637,6 +661,7 @@ class NativeHttpPlayback extends ChangeNotifier {
   @override
   void dispose() {
     if (_disposed) return;
+    metrics?.close();
     _disposed = true;
     _revision++;
     _timer?.cancel();

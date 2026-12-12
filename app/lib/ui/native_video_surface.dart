@@ -59,6 +59,7 @@ class NativeVideoSurfaceState extends State<NativeVideoSurface>
   int _animatedUpdates = 0;
   int _maxBuildUs = 0, _maxRasterUs = 0;
   VideoPlayerController? _video;
+  VideoPlayerController? _observedVideo;
   int get cachedTextPainters => _text.length;
   int get cachedRasterBytes => _sprites.bytes;
   int get cachedRasterImages => _sprites.length;
@@ -152,8 +153,30 @@ class NativeVideoSurfaceState extends State<NativeVideoSurface>
       currentState: state,
     );
     if (_video != widget.playback.video) {
+      _observedVideo = null;
       setState(() => _video = widget.playback.video);
     }
+    final playback = widget.playback;
+    final metrics = playback.metrics;
+    if (metrics == null || !metrics.needsFrame) return;
+    final video = playback.active && !state.paused ? _video : null;
+    if (_observedVideo == video) return;
+    _observedVideo = video;
+    if (video == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      unawaited(
+        metrics.observeFrame(
+          video.dataSource,
+          () =>
+              mounted &&
+              widget.playback == playback &&
+              _observedVideo == video &&
+              playback.video == video &&
+              !video.value.hasError,
+        ),
+      );
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
   }
 
   void _updateEnabledItems() {

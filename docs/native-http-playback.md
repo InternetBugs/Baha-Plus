@@ -83,6 +83,30 @@ iOS 和 Android 使用现有 AVPlayer／ExoPlayer。Windows 派生调试工程�
 自动留言预览、收藏和通知使用原生 HTTP。公开目录和有影片 ID 的详情使用现有原生读取。
 退出时先回报进度并释放解码器，再原生刷新账号收藏与历史。
 
+## 播放计时
+
+开始播放前在「诊断日志」开启记录，播放、切集、退出后导出日志，按 `player.timing`
+的 `session` 分组。开发构建也可用 `--dart-define=BAHA_DIAGNOSTICS=true` 查看
+`[BAHA_TIMING]`。计时只使用进程内序号，不记录账号、影片地址或签名。
+
+- `entry` 区分普通播放、切集和重试。`elapsedMs` 从应用接到播放操作开始，含确认等待和广告。
+  `contentMs` 从请求正片开始，排除确认和广告。`previousReleased.waitMs` 仅计算新播放器
+  安装前还需等待旧会话的时间，已和授权重叠的部分不重复计算。
+- `sourceReady.selection` 表示正片清单的选取方式。`automatic` 为自动选择，`deferred`
+  表示留给原生播放器选档，`preferred` 表示读到了偏好清单，`unavailable` 表示片源未提供
+  该档。仅偏好清单请求或校验失败后成功换用首档时记录 `fallback` 且 `fallback: true`。
+  实际初始化档位看 `initialized.quality`。
+- `initialized` 代表解码器就绪，`activated` 代表已应用播放状态。正片获准播放、播放器
+  进入播放状态且画面已布局后，诊断以 50 毫秒间隔检查 Android 解码器的已渲染帧计数或
+  iOS 视频层的显示就绪状态。`firstFrame` 表示首次观察到原生帧就绪，包含检测延迟。
+  暂停期间不探测，分析自动起播耗时时应排除暂停后手动继续的样本。
+  Android 读取依赖当前视频插件的播放器表。插件不支持或 5 秒内未观察到帧时记录
+  `frameUnavailable`，统计首帧耗时时排除这些样本。
+- iOS 在正片缓存关闭时汇总 `cache`。分片 GET 请求按 `segmentDisk`、`segmentMemory`、
+  `segmentShared`（与进行中的下载合并）和 `segmentNetwork` 分开统计。命中率按磁盘和
+  内存次数之和除以四类总数，缺省计数为零。清单另计，`playlistSeed` 表示复用了准备阶段
+  取得的清单。HEAD、无效范围、失败的上游传输、密钥及初始化数据不计入命中率。
+
 ## iOS 会话分片缓存
 
 2026-11-14 酥鱼反馈 iOS 切后台后返回前台会失去已缓冲内容，Android 没有同样现象。

@@ -13,11 +13,14 @@ import android.graphics.Rect
 import android.os.Build
 import android.util.Rational
 import android.util.LruCache
+import android.util.LongSparseArray
 import android.view.View
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugins.videoplayer.VideoPlayer
+import io.flutter.plugins.videoplayer.VideoPlayerPlugin
 import android.view.WindowManager
 import android.media.MediaMetadata
 import android.media.AudioManager
@@ -100,6 +103,9 @@ class MainActivity : FlutterActivity() {
             channel.setMethodCallHandler { call, result ->
                 val document = call.argument<String>("document")
                 when (call.method) {
+                    "frameReady" -> result.success(
+                        renderedFrame(flutterEngine, call.argument<String>("source"))
+                    )
                     "start" -> {
                         if (document.isNullOrEmpty()) {
                             result.success(false)
@@ -143,6 +149,23 @@ class MainActivity : FlutterActivity() {
                 result.notImplemented()
             }
         }
+    }
+
+    private fun renderedFrame(engine: FlutterEngine, source: String?): Boolean? {
+        if (source.isNullOrEmpty()) return null
+        return runCatching {
+            val plugin = engine.plugins.get(VideoPlayerPlugin::class.java) ?: return null
+            val players = VideoPlayerPlugin::class.java.getDeclaredField("videoPlayers")
+                .apply { isAccessible = true }.get(plugin) as LongSparseArray<*>
+            for (index in players.size() - 1 downTo 0) {
+                val player = (players.valueAt(index) as? VideoPlayer)?.exoPlayer ?: continue
+                if (player.currentMediaItem?.localConfiguration?.uri?.toString() != source) continue
+                val counters = player.videoDecoderCounters ?: return false
+                counters.ensureUpdated()
+                return counters.renderedOutputBufferCount > 0
+            }
+            null
+        }.getOrNull()
     }
 
     private fun supportsPictureInPicture(): Boolean =

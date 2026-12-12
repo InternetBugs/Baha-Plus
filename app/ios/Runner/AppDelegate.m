@@ -465,7 +465,11 @@ static AVPlayerLayer *ForegroundPlaybackLayerForSource(NSURL *source) {
 - (void)handlePlaybackDownloadCall:(FlutterMethodCall *)call result:(FlutterResult)result {
   NSDictionary *arguments = [call.arguments isKindOfClass:NSDictionary.class] ? call.arguments : @{};
   NSString *document = [arguments[@"document"] isKindOfClass:NSString.class] ? arguments[@"document"] : nil;
-  if ([call.method isEqualToString:@"start"]) {
+  if ([call.method isEqualToString:@"frameReady"]) {
+    NSString *value = [arguments[@"source"] isKindOfClass:NSString.class] ? arguments[@"source"] : nil;
+    NSURL *source = value.length ? [NSURL URLWithString:value] : nil;
+    result(source ? @(ForegroundPlaybackLayerForSource(source).readyForDisplay) : nil);
+  } else if ([call.method isEqualToString:@"start"]) {
     NSArray *sources = [arguments[@"sources"] isKindOfClass:NSArray.class] ? arguments[@"sources"] : nil;
     if (!document.length || !sources.count || sources.count > 21) {
       result(@NO);
