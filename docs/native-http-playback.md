@@ -250,6 +250,8 @@ flutter test integration_test/native_http_playback_smoke_test.dart \
 时钟推进、暂停、暂停中定位、画质、倍速、应用生命周期通知、至少 60 秒真实媒体推进、
 官方进度回报，以及包括 offstage 在内的 WebView 组件数量为零。
 另验证真实弹幕加载、暂停定位后的画布绘制、关闭后隐藏和重新开启后恢复。
+排查模拟器异常退出时，可传入 `--dart-define=BAHA_HTTP_SCREENSHOTS=false` 跳过测试框架的
+画面转换与截图，保留播放及弹幕断言。默认仍截图。
 弹幕发送使用离线 HTTP mock，不向官方发布任何内容。独立设备测试只通过原生插件读写
 专用临时测试 Cookie，HTTP 全部由 mock 接管，结束后删除该 Cookie；无需真实账号。
 

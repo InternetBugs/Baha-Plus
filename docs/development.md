@@ -63,6 +63,15 @@ flutter build apk --debug
 flutter run -d emulator-5554
 ```
 
+如果 Windows 上的 Android 模拟器在 Impeller OpenGLES 播放时退出，且模拟器支持 Vulkan，可在 `app` 目录用 PowerShell 临时切换后端：
+
+```powershell
+$env:BAHA_EMULATOR_VULKAN = 'true'
+flutter run --debug -d emulator-5554
+```
+
+启动日志出现 `Using the Impeller rendering backend (Vulkan)` 即表示切换成功。同一终端构建的所有 Android debug 包（含集成测试）都会使用该设置，release 包不受影响。运行 `Remove-Item Env:BAHA_EMULATOR_VULKAN` 后重新构建并安装即可恢复 Flutter 默认选择。热重载无法更改已安装包的清单。
+
 双语资源、官网适配器另外检查：
 
 ```sh

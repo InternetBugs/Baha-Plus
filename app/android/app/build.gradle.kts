@@ -21,6 +21,10 @@ android {
     compileSdk = flutter.compileSdkVersion
     ndkVersion = flutter.ndkVersion
 
+    if (providers.environmentVariable("BAHA_EMULATOR_VULKAN").orNull == "true") {
+        sourceSets.getByName("debug").manifest.srcFile("src/debug/AndroidManifest.vulkan.xml")
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17

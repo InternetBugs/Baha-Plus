@@ -14,6 +14,10 @@ import 'package:integration_test/integration_test.dart';
 
 void main() {
   final binding = IntegrationTestWidgetsFlutterBinding.ensureInitialized();
+  const screenshots = bool.fromEnvironment(
+    'BAHA_HTTP_SCREENSHOTS',
+    defaultValue: true,
+  );
   testWidgets(
     'default HTTP authorization, real ad and native content without WebView',
     (tester) async {
@@ -51,9 +55,10 @@ void main() {
       );
       await waitFor(() => !store.updates.checking);
       await tester.pump(const Duration(milliseconds: 500));
-      if (find.byType(CupertinoAlertDialog).evaluate().isNotEmpty) {
-        await tester.tap(find.text(store.t('updateLater')));
-        await tester.pump(const Duration(milliseconds: 500));
+      final updateLater = find.byKey(const ValueKey('update-later-action'));
+      if (updateLater.evaluate().isNotEmpty) {
+        await tester.tap(updateLater);
+        await waitFor(() => updateLater.evaluate().isEmpty);
       }
       const videoId = String.fromEnvironment(
         'BAHA_HTTP_TEST_VIDEO',
@@ -97,9 +102,11 @@ void main() {
       );
       noWebView();
       final adSeconds = session.adWatch.total;
-      await binding.convertFlutterSurfaceToImage();
-      await tester.pump();
-      await binding.takeScreenshot('native-http-advertisement');
+      if (screenshots) {
+        await binding.convertFlutterSurfaceToImage();
+        await tester.pump();
+        await binding.takeScreenshot('native-http-advertisement');
+      }
       if (session.canSkipAd) {
         await tester.tap(find.byKey(const ValueKey('http-skip-ad')));
       }
@@ -141,7 +148,7 @@ void main() {
       expect(danmakuSurface.cachedTextPainters, greaterThan(0));
       expect(find.byKey(const ValueKey('player-danmaku-send')), findsOneWidget);
       noWebView();
-      await binding.takeScreenshot('native-http-danmaku');
+      if (screenshots) await binding.takeScreenshot('native-http-danmaku');
       await store.controlPlayer('play');
       final contentVideo = session.player!.video!;
       final before = (await contentVideo.position)!;
@@ -190,7 +197,7 @@ void main() {
       );
       await store.controlPlayer('pause');
       await tester.pump(const Duration(milliseconds: 200));
-      await binding.takeScreenshot('native-http-content');
+      if (screenshots) await binding.takeScreenshot('native-http-content');
       final report = <String, Object?>{
         'videoId': videoId,
         'guestSession': true,
