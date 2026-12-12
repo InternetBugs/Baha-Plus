@@ -92,6 +92,14 @@ iOS 和 Android 使用现有 AVPlayer／ExoPlayer。Windows 派生调试工程�
 - `entry` 区分普通播放、切集和重试。`elapsedMs` 从应用接到播放操作开始，含确认等待和广告。
   `contentMs` 从请求正片开始，排除确认和广告。`previousReleased.waitMs` 仅计算新播放器
   安装前还需等待旧会话的时间，已和授权重叠的部分不重复计算。
+- `sessionReady` 表示初始会话已准备好。`http` 按 `step` 记录启动请求，`durationMs` 包含
+  会话校验、网络传输、响应读取和重试等待，`attempts` 是实际尝试次数。`httpRetry`
+  记录准备重试的步骤、失败次数、原因（超时、传输错误或 HTTP 状态码）与计划等待时长。`metadata` 和
+  `policy` 并发执行，分析总耗时时不要把两者相加。进度回报与弹幕请求不计入启动计时。
+- `httpFailure` 记录每次传输异常的步骤、尝试序号和本次耗时，包括最后一次失败。
+  `phase` 区分校验会话及准备请求（`session`）、发出请求至收到响应头（`send`）和读取响应（`body`）。
+  `kind` 使用固定分类，例如 `proxyTunnel` 表示代理隧道建立失败，`handshakeClosed` 表示握手期间连接关闭。
+  `socket` 可附带系统错误码 `osCode`。日志不保存原始异常消息、请求或响应内容。
 - `sourceReady.selection` 表示正片清单的选取方式。`automatic` 为自动选择，`deferred`
   表示留给原生播放器选档，`preferred` 表示读到了偏好清单，`unavailable` 表示片源未提供
   该档。仅偏好清单请求或校验失败后成功换用首档时记录 `fallback` 且 `fallback: true`。

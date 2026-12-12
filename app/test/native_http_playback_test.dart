@@ -265,6 +265,130 @@ void main() {
     expect(metrics != null, const bool.fromEnvironment('BAHA_DIAGNOSTICS'));
   });
 
+  test('transport diagnostics redact every failed attempt', () async {
+    final log = _TimingLog();
+    addTearDown(log.dispose);
+    var attempts = 0;
+    final api = NativeHttpApi(
+      client: MockClient.streaming((request, _) async {
+        attempts++;
+        if (attempts == 1) {
+          throw http.ClientException(
+            'Proxy failed to establish tunnel (502 private)',
+            request.url,
+          );
+        }
+        if (attempts == 2) {
+          throw const HandshakeException(
+            'Connection terminated during handshake',
+          );
+        }
+        return http.StreamedResponse(
+          Stream.error(
+            const SocketException('private', osError: OSError('secret', 104)),
+          ),
+          200,
+        );
+      }),
+      retryDelay: Duration.zero,
+      metrics: PlaybackMetrics.start(log, PlaybackEntry.open),
+    );
+    addTearDown(api.dispose);
+    await expectLater(
+      api.prepare('40190'),
+      throwsA(
+        isA<NativeHttpException>().having(
+          (error) => error.stage,
+          'stage',
+          'page-transport',
+        ),
+      ),
+    );
+    final failures = log.entries.where(
+      (entry) => entry['stage'] == 'httpFailure',
+    );
+    expect(failures.map((entry) => entry['attempt']), [1, 2, 3]);
+    expect(failures.map((entry) => entry['phase']), ['send', 'send', 'body']);
+    expect(failures.map((entry) => entry['kind']), [
+      'proxyTunnel',
+      'handshakeClosed',
+      'socket',
+    ]);
+    expect(failures.last['osCode'], 104);
+    expect(
+      failures.map((entry) => entry['durationMs']),
+      everyElement(isNonNegative),
+    );
+    expect(
+      log.entries.where((entry) => entry['stage'] == 'httpRetry'),
+      hasLength(2),
+    );
+    expect(
+      log.entries.toString(),
+      isNot(matches(r'private|secret|40190|https:')),
+    );
+  });
+
+  test('startup timing counts retries without private data', () async {
+    final log = _TimingLog();
+    addTearDown(log.dispose);
+    final fixture = HttpFixture(ads: false);
+    fixture.handler = (request) async {
+      if (request.url.path.endsWith('/getdeviceid.php') &&
+          fixture.count('getdeviceid.php') == 1) {
+        return http.Response('private-response', 503);
+      }
+      return fixture.response(request);
+    };
+    final api = NativeHttpApi(
+      client: fixture.client,
+      retryDelay: Duration.zero,
+      metrics: PlaybackMetrics.start(log, PlaybackEntry.open),
+    );
+    addTearDown(api.dispose);
+    await api.prepare('40190');
+    api.consent();
+    await api.source();
+    await api.started();
+    await api.progress(30, 1200);
+    final calls = log.entries.where((entry) => entry['stage'] == 'http');
+    expect(
+      calls.map((entry) => entry['step']),
+      unorderedEquals([
+        'page',
+        'device',
+        'metadata',
+        'policy',
+        'source',
+        'playlist',
+        'media-playlist',
+        'device-lock',
+        'video-start',
+      ]),
+    );
+    for (final call in calls) {
+      expect(call['attempts'], call['step'] == 'device' ? 2 : 1);
+      expect(call['durationMs'], isNonNegative);
+      expect(call['durationMs'], lessThanOrEqualTo(call['elapsedMs'] as int));
+    }
+    expect(log.entries[1]['stage'], 'sessionReady');
+    final retry = log.entries.singleWhere(
+      (entry) => entry['stage'] == 'httpRetry',
+    );
+    expect(retry['step'], 'device');
+    expect(retry['reason'], 'http503');
+    expect(retry['attempt'], 1);
+    expect(retry['delayMs'], 0);
+    expect(
+      log.entries.toString(),
+      isNot(
+        matches(
+          r'40190|https:|m3u8|guest-sign|device-before-source|private-response',
+        ),
+      ),
+    );
+  });
+
   for (final (platform, quality, status, expected, selection) in [
     (TargetPlatform.iOS, 1080, 200, 1080, 'preferred'),
     (TargetPlatform.iOS, 360, 200, 360, 'preferred'),

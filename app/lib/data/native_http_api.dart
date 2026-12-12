@@ -854,6 +854,23 @@ class NativeHttpApi {
     return null;
   }
 
+  static String _transportKind(Object error) => switch (error) {
+    HandshakeException(message: 'Connection terminated during handshake') =>
+      'handshakeClosed',
+    HandshakeException() => 'handshake',
+    TlsException() => 'tls',
+    SocketException() => 'socket',
+    http.ClientException(:final message)
+        when message.startsWith('Proxy failed to establish tunnel ') =>
+      'proxyTunnel',
+    http.ClientException(:final message)
+        when message.startsWith('Connection closed before ') =>
+      'connectionClosed',
+    http.ClientException() || HttpException() => 'httpClient',
+    FormatException() => 'format',
+    _ => 'other',
+  };
+
   Future<String> _text(
     String stage,
     Uri uri, {
@@ -873,9 +890,18 @@ class NativeHttpApi {
         uri.hasFragment) {
       throw const NativeHttpException('request-origin');
     }
+    final timing = switch (stage) {
+      'playback-state' || 'progress' || 'danmaku' => null,
+      _ => metrics,
+    };
+    final start = timing?.elapsedMs;
+    var attempts = 0;
     try {
       final (body, responseCookies, sentHeader) = await _pool.run(
         (client, abort, attempt) async {
+          attempts = attempt + 1;
+          final attemptStart = timing?.elapsedMs;
+          var phase = 'session';
           try {
             if (!(sessionAlreadyChecked && attempt == 0) &&
                 (uri.host == 'ani.gamer.com.tw' ||
@@ -897,7 +923,9 @@ class NativeHttpApi {
               'Accept': '*/*',
               if (sent.isNotEmpty) 'Cookie': sent,
             });
+            phase = 'send';
             final response = await client.send(request);
+            phase = 'body';
             onEvent?.call(stage, response.statusCode);
             if (response.statusCode < 200 || response.statusCode >= 300) {
               unawaited(cancelResponse(response));
@@ -922,7 +950,23 @@ class NativeHttpApi {
             rethrow;
           } on TimeoutException {
             rethrow;
-          } catch (_) {
+          } catch (error) {
+            if (!_disposed &&
+                timing != null &&
+                attemptStart != null &&
+                error is! http.RequestAbortedException) {
+              timing.mark('httpFailure', {
+                'step': stage,
+                'attempt': attempt + 1,
+                'durationMs': timing.elapsedMs - attemptStart,
+                'phase': phase,
+                'kind': _transportKind(error),
+                if (error case SocketException(
+                  osError: OSError(:final errorCode),
+                ))
+                  'osCode': errorCode,
+              });
+            }
             throw NativeHttpException(
               _disposed ? 'disposed' : '$stage-transport',
             );
@@ -941,7 +985,14 @@ class NativeHttpApi {
           );
           if (reason == null) return null;
           final base = retryDelay <= timeout ? retryDelay : timeout;
-          return base * (attempt == 0 ? 1 : 2);
+          final delay = base * (attempt == 0 ? 1 : 2);
+          timing?.mark('httpRetry', {
+            'step': stage,
+            'attempt': attempt + 1,
+            'delayMs': delay.inMilliseconds,
+            'reason': reason,
+          });
+          return delay;
         },
       );
       if (responseCookies != null && !_disposed) {
@@ -957,6 +1008,14 @@ class NativeHttpApi {
       throw const NativeHttpException('disposed');
     } on TimeoutException {
       throw NativeHttpException('$stage-timeout');
+    } finally {
+      if (timing != null && start != null) {
+        timing.mark('http', {
+          'step': stage,
+          'durationMs': timing.elapsedMs - start,
+          'attempts': attempts,
+        });
+      }
     }
   }
 
