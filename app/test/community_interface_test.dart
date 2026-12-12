@@ -390,6 +390,37 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('comment attachments wait for a usable physical width', (
+    tester,
+  ) async {
+    final (store, _) = await setup(tester);
+    const url = 'https://wall.bahamut.com.tw/panorama.png';
+    Future<void> layout(double width) => tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(devicePixelRatio: 2),
+          child: Center(
+            child: SizedBox(
+              width: width,
+              child: CommentAttachment(store: store, url: url),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    for (final width in [0.0, 0.5]) {
+      await layout(width);
+      expect(find.byType(Image), findsNothing);
+    }
+    await layout(160);
+    expect(
+      tester.widget<Image>(find.byType(Image)).image,
+      const CachedNetworkImageProvider(url, maxWidth: 320, maxHeight: 520),
+    );
+  });
+
   testWidgets(
     'avatar and attachment bytes decode in the preview and the attachment viewer',
     (tester) async {

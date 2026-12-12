@@ -13,6 +13,7 @@ import 'package:baha_plus/ui/notifications_page.dart';
 import 'package:baha_plus/ui/player_page.dart';
 import 'package:baha_plus/ui/seasonal_page.dart';
 import 'package:baha_plus/ui/synopsis_section.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -165,6 +166,36 @@ void main() {
     await frames(tester);
     return (store, portal);
   }
+
+  testWidgets('Artwork waits for a usable width before decoding a cover', (
+    tester,
+  ) async {
+    Future<void> layout(double width) => tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: MediaQuery(
+          data: const MediaQueryData(devicePixelRatio: 2),
+          child: Center(
+            child: SizedBox(
+              width: width,
+              height: width * 9 / 16,
+              child: const Artwork('https://p2.bahamut.com.tw/cover.jpg'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    for (final width in [0.0, 0.5]) {
+      await layout(width);
+      expect(find.byType(CachedNetworkImage), findsNothing);
+    }
+    await layout(160);
+    final cover = tester.widget<CachedNetworkImage>(
+      find.byType(CachedNetworkImage),
+    );
+    expect(cover.memCacheWidth, 320);
+  });
 
   testWidgets(
     'GlassNoticeToast surfaces repeated notices and dismisses cleanly',

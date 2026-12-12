@@ -78,12 +78,16 @@ class CommentAttachment extends StatelessWidget {
             child: compact
                 ? buildImage(maxWidth: compactCache, maxHeight: compactCache)
                 : LayoutBuilder(
-                    builder: (context, constraints) => buildImage(
-                      maxWidth: constraints.hasBoundedWidth
-                          ? (constraints.maxWidth * dpr).ceil().clamp(1, 2048)
-                          : null,
-                      maxHeight: (260 * dpr).ceil().clamp(1, 2048),
-                    ),
+                    builder: (context, constraints) {
+                      final width = constraints.maxWidth * dpr;
+                      if (width <= 1) return const SizedBox.shrink();
+                      return buildImage(
+                        maxWidth: width.isFinite
+                            ? width.ceil().clamp(2, 2048)
+                            : null,
+                        maxHeight: (260 * dpr).ceil().clamp(1, 2048),
+                      );
+                    },
                   ),
           ),
         ),

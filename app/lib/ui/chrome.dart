@@ -697,6 +697,9 @@ class Artwork extends StatelessWidget {
     }
     final dpr = MediaQuery.devicePixelRatioOf(context);
     Widget image(double? displayWidth, double? displayHeight) {
+      if (displayWidth != null && displayWidth * dpr <= 1) {
+        return SizedBox(width: width, height: height);
+      }
       final effectiveHeight = minDecodeHeight ?? displayHeight;
       final bool tallCover =
           displayWidth != null &&
@@ -714,7 +717,7 @@ class Artwork extends StatelessWidget {
         height: height,
         memCacheWidth: targetWidth == null
             ? null
-            : (targetWidth * dpr).ceil().clamp(1, 2048),
+            : math.min(2048, (targetWidth * dpr).ceil()),
         fit: BoxFit.cover,
         fadeInDuration: const Duration(milliseconds: 180),
         fadeOutDuration: Duration.zero,
