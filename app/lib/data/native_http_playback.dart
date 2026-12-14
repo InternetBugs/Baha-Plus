@@ -585,7 +585,6 @@ class NativeHttpPlayback extends ChangeNotifier {
         local == null) {
       return;
     }
-    final wasPlaying = !_state.paused;
     final cast = _cast = DlnaCast(
       device: device,
       player: local,
@@ -606,7 +605,7 @@ class NativeHttpPlayback extends ChangeNotifier {
       // Restore local playback below if pausing the decoder failed.
     }
     if (!cast.closing && !cast.ready) {
-      await stopCasting(resume: wasPlaying, issue: DlnaIssue.connection);
+      await stopCasting(issue: DlnaIssue.connection);
     }
   }
 
@@ -615,7 +614,7 @@ class NativeHttpPlayback extends ChangeNotifier {
     final local = player;
     if (cast == null || local == null || cast.closing) return;
     final position = _state.position;
-    final play = resume ?? !_state.paused;
+    final play = resume ?? (cast.ready ? !_state.paused : cast.wasPlaying);
     await cast.close();
     if (_disposed || _closing != null || failureStage != null) return;
     watch.discontinuity();

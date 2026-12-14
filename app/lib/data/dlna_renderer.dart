@@ -61,13 +61,30 @@ Future<List<DlnaRenderer>> discoverDlna({String? address}) async {
   final sockets = <RawDatagramSocket>[];
   final pending = <Uri, Future<DlnaRenderer?>>{};
   final done = Completer<void>();
+  final probes = [
+    for (final service in [_renderer, _transport])
+      ascii.encode(
+        'M-SEARCH * HTTP/1.1\r\n'
+        'HOST: ${target.address}:1900\r\n'
+        'MAN: "ssdp:discover"\r\n'
+        'MX: 2\r\nST: $service\r\n\r\n',
+      ),
+  ];
 
   // Bind each search to a specific local IP. The interface which received
   // the TV's reply is also the one to advertise in the HLS URLs.
   Future<void> search(InternetAddress local) async {
     final socket = await RawDatagramSocket.bind(local, 0);
     sockets.add(socket);
+    var nextProbe = 0;
     socket.listen((event) {
+      if (event == RawSocketEvent.write) {
+        // A zero-byte send means the socket would block. Retry this probe
+        // when it becomes writable again, within the same discovery window.
+        if (socket.send(probes[nextProbe], target, 1900) > 0) nextProbe++;
+        socket.writeEventsEnabled = nextProbe < probes.length;
+        return;
+      }
       if (event != RawSocketEvent.read) return;
       final response = socket.receive();
       if (response == null ||
@@ -92,18 +109,6 @@ Future<List<DlnaRenderer>> discoverDlna({String? address}) async {
         }
       });
     }, onError: (Object _) => socket.close());
-    for (final service in [_renderer, _transport]) {
-      socket.send(
-        ascii.encode(
-          'M-SEARCH * HTTP/1.1\r\n'
-          'HOST: ${target.address}:1900\r\n'
-          'MAN: "ssdp:discover"\r\n'
-          'MX: 2\r\nST: $service\r\n\r\n',
-        ),
-        target,
-        1900,
-      );
-    }
   }
 
   try {

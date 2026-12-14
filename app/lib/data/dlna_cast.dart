@@ -23,9 +23,11 @@ class DlnaCast {
        _source = player.source,
        _duration = player.state.duration,
        _position = player.state.position,
+       wasPlaying = !player.state.paused,
        _quality = player.state.quality;
 
   final DlnaRenderer device;
+  final bool wasPlaying;
   final NativeHlsCache _relay;
   final NativePlaybackSource _source;
   final void Function(PlaybackState) onState;
@@ -36,6 +38,7 @@ class DlnaCast {
   double _position;
   bool _paused = true, _ready = false, _ownsMedia = false;
   int _misses = 0;
+  Stopwatch? _transition;
   Timer? _poll;
   Future<void> _pending = Future.value();
   Future<void>? _closing;
@@ -128,8 +131,14 @@ class DlnaCast {
         return;
       }
       if (status == 'TRANSITIONING') {
+        final elapsed = _transition ??= Stopwatch()..start();
+        if (elapsed.elapsed > const Duration(seconds: 30)) {
+          onEnd(DlnaIssue.disconnected);
+          return;
+        }
         _publish(buffering: true);
-      } else {
+      } else if (status == 'PLAYING' || status == 'PAUSED_PLAYBACK') {
+        _transition = null;
         final sample = await device.position();
         if (closing) return;
         // Another controller can replace the TV's stream at any time.
@@ -143,6 +152,8 @@ class DlnaCast {
           _position = seconds.clamp(0, _duration);
         }
         _publish();
+      } else {
+        throw const FormatException('Unexpected DLNA playback state');
       }
       _misses = 0;
     } catch (_) {

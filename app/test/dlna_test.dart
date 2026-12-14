@@ -244,6 +244,24 @@ void main() {
     );
 
     test(
+      'cancelling a pending connection restores the local play state',
+      () async {
+        final session = await prepare();
+        tv.holdMedia = Completer<void>();
+        final connecting = session.castTo(await tv.describe());
+        await tv.mediaReceived.future;
+        expect(video.playing, isEmpty);
+        final stopping = session.stopCasting();
+        tv.holdMedia!.complete();
+        await Future.wait([connecting, stopping]);
+        expect(tv.actions, ['SetAVTransportURI', 'Stop']);
+        expect(session.state.castDevice, isNull);
+        expect(video.playing, isNotEmpty);
+        expect(issues, isEmpty);
+      },
+    );
+
+    test(
       'closing during handoff revokes the relay and prevents late Play',
       () async {
         final session = await prepare();
