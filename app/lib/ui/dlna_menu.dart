@@ -16,6 +16,7 @@ class DlnaMenu extends StatefulWidget {
     required this.onOpen,
     required this.onClose,
     required this.casting,
+    this.controller,
     super.key,
   });
 
@@ -23,13 +24,15 @@ class DlnaMenu extends StatefulWidget {
   final Widget Function(BuildContext, VoidCallback) triggerBuilder;
   final VoidCallback onOpen, onClose;
   final bool casting;
+  final GlassSettingsMenuController? controller;
 
   @override
   State<DlnaMenu> createState() => _DlnaMenuState();
 }
 
 class _DlnaMenuState extends State<DlnaMenu> {
-  final _menu = GlassSettingsMenuController();
+  final _ownedMenu = GlassSettingsMenuController();
+  GlassSettingsMenuController get _menu => widget.controller ?? _ownedMenu;
   int _search = 0;
   List<DlnaRenderer>? _devices;
   AppStore get store => widget.store;
@@ -56,7 +59,7 @@ class _DlnaMenuState extends State<DlnaMenu> {
 
   void _reopen() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _menu.toggle();
+      if (mounted) _menu.open();
     });
   }
 
@@ -66,74 +69,81 @@ class _DlnaMenuState extends State<DlnaMenu> {
     var address = '';
     var searching = false;
     var message = 'castNetworkHint';
-    final device = await showGlassAlertRoute<DlnaRenderer>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, update) {
-          Future<void> connect() async {
-            if (searching || !mounted || store.nativeHttpPlayback != session) {
-              return;
+    widget.onOpen();
+    final DlnaRenderer? device;
+    try {
+      device = await showGlassAlertRoute<DlnaRenderer>(
+        context: context,
+        builder: (context) => StatefulBuilder(
+          builder: (context, update) {
+            Future<void> connect() async {
+              if (searching ||
+                  !mounted ||
+                  store.nativeHttpPlayback != session) {
+                return;
+              }
+              if (!isDlnaAddress(address)) {
+                update(() => message = 'castInvalidIp');
+                return;
+              }
+              FocusScope.of(context).unfocus();
+              update(() => searching = true);
+              final devices = await _find(address: address);
+              if (!context.mounted ||
+                  ModalRoute.of(context)?.isCurrent != true) {
+                return;
+              }
+              if (devices.isNotEmpty) {
+                Navigator.pop(context, devices.first);
+              } else {
+                update(() {
+                  searching = false;
+                  message = 'castNotFound';
+                });
+              }
             }
-            if (!isDlnaAddress(address)) {
-              update(() => message = 'castInvalidIp');
-              return;
-            }
-            FocusScope.of(context).unfocus();
-            update(() => searching = true);
-            final devices = await _find(address: address);
-            if (!context.mounted || ModalRoute.of(context)?.isCurrent != true) {
-              return;
-            }
-            if (devices.isNotEmpty) {
-              Navigator.pop(context, devices.first);
-            } else {
-              update(() {
-                searching = false;
-                message = 'castNotFound';
-              });
-            }
-          }
 
-          return Padding(
-            padding: MediaQuery.viewInsetsOf(context),
-            child: GlassAlert(
-              title: store.t('castManual'),
-              compactWidth: true,
-              message: store.t(searching ? 'castSearching' : message),
-              content: GlassTextField(
-                key: const ValueKey('dlna-ip'),
-                surfaceStyle: GlassSurfaceStyle.solid,
-                shape: const LiquidRoundedSuperellipse(borderRadius: 14),
-                placeholder: '192.168.1.100',
-                keyboardType: const TextInputType.numberWithOptions(
-                  decimal: true,
+            return Padding(
+              padding: MediaQuery.viewInsetsOf(context),
+              child: GlassAlert(
+                title: store.t('castManual'),
+                compactWidth: true,
+                message: store.t(searching ? 'castSearching' : message),
+                content: GlassTextField(
+                  key: const ValueKey('dlna-ip'),
+                  surfaceStyle: GlassSurfaceStyle.solid,
+                  shape: const LiquidRoundedSuperellipse(borderRadius: 14),
+                  placeholder: '192.168.1.100',
+                  keyboardType: TextInputType.url,
+                  textInputAction: TextInputAction.search,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+                    LengthLimitingTextInputFormatter(15),
+                  ],
+                  enabled: !searching,
+                  onChanged: (value) => address = value,
+                  onSubmitted: (_) => connect(),
                 ),
-                textInputAction: TextInputAction.search,
-                inputFormatters: [
-                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
-                  LengthLimitingTextInputFormatter(15),
-                ],
-                enabled: !searching,
-                onChanged: (value) => address = value,
-                onSubmitted: (_) => connect(),
-              ),
-              actions: [
-                GlassAlertAction(
-                  label: store.t('cancel'),
-                  onPressed: () => Navigator.pop(context),
-                ),
-                if (!searching)
+                actions: [
                   GlassAlertAction(
-                    label: store.t('search'),
-                    isPrimary: true,
-                    onPressed: connect,
+                    label: store.t('cancel'),
+                    onPressed: () => Navigator.pop(context),
                   ),
-              ],
-            ),
-          );
-        },
-      ),
-    );
+                  if (!searching)
+                    GlassAlertAction(
+                      label: store.t('search'),
+                      isPrimary: true,
+                      onPressed: connect,
+                    ),
+                ],
+              ),
+            );
+          },
+        ),
+      );
+    } finally {
+      widget.onClose();
+    }
     if (mounted && device != null && store.nativeHttpPlayback == session) {
       await session?.castTo(device);
     }
@@ -187,8 +197,9 @@ class _DlnaMenuState extends State<DlnaMenu> {
             icon: devices == null
                 ? CupertinoIcons.antenna_radiowaves_left_right
                 : CupertinoIcons.arrow_clockwise,
+            enabled: devices != null,
             forceDark: dark,
-            onTap: devices == null ? _menu.close : _reopen,
+            onTap: devices == null ? _noop : _reopen,
           ),
           glassSettingsActionItem(
             context,
@@ -203,3 +214,5 @@ class _DlnaMenuState extends State<DlnaMenu> {
     );
   }
 }
+
+void _noop() {}

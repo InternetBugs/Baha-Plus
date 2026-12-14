@@ -8,7 +8,10 @@ import 'package:xml/xml.dart';
 
 const _renderer = 'urn:schemas-upnp-org:device:MediaRenderer:1';
 const _transport = 'urn:schemas-upnp-org:service:AVTransport:1';
+const _rootDevice = 'upnp:rootdevice';
 const _timeout = Duration(seconds: 3);
+final _ssdpOk = RegExp(r'^HTTP/1\.[01]\s+200\b');
+final _doctype = RegExp(r'<!doctype\b', caseSensitive: false);
 
 bool isDlnaAddress(String address) {
   final ip = InternetAddress.tryParse(address);
@@ -34,7 +37,7 @@ Uri? dlnaLocation(Datagram response) {
     return null;
   }
   final lines = const LineSplitter().convert(latin1.decode(response.data));
-  if (lines.isEmpty || !lines.first.startsWith('HTTP/1.1 200')) return null;
+  if (lines.isEmpty || !_ssdpOk.hasMatch(lines.first)) return null;
   for (final line in lines.skip(1)) {
     final colon = line.indexOf(':');
     if (colon < 0 ||
@@ -58,27 +61,68 @@ Future<List<DlnaRenderer>> discoverDlna({String? address}) async {
     type: InternetAddressType.IPv4,
     includeLinkLocal: true,
   );
-  final sockets = <RawDatagramSocket>[];
+  final sockets = <RawDatagramSocket>{};
+  final rearmProbes = <void Function()>[];
   final pending = <Uri, Future<DlnaRenderer?>>{};
   final done = Completer<void>();
+  Uint8List buildProbe(String host, String service) => ascii.encode(
+    'M-SEARCH * HTTP/1.1\r\n'
+    'HOST: $host:1900\r\n'
+    'MAN: "ssdp:discover"\r\n'
+    'MX: 2\r\nST: $service\r\n\r\n',
+  );
   final probes = [
-    for (final service in [_renderer, _transport])
-      ascii.encode(
-        'M-SEARCH * HTTP/1.1\r\n'
-        'HOST: ${target.address}:1900\r\n'
-        'MAN: "ssdp:discover"\r\n'
-        'MX: 2\r\nST: $service\r\n\r\n',
-      ),
+    for (final service in [
+      _renderer,
+      _transport,
+      if (address != null) _rootDevice,
+    ])
+      buildProbe(target.address, service),
+    if (address != null)
+      for (final service in [_renderer, _transport])
+        buildProbe('239.255.255.250', service),
   ];
 
   // Bind each search to a specific local IP. The interface which received
   // the TV's reply is also the one to advertise in the HLS URLs.
   Future<void> search(InternetAddress local) async {
     final socket = await RawDatagramSocket.bind(local, 0);
+    if (address == null) {
+      try {
+        socket.setRawOption(
+          RawSocketOption(
+            RawSocketOption.levelIPv4,
+            RawSocketOption.IPv4MulticastInterface,
+            local.rawAddress,
+          ),
+        );
+        socket.multicastHops = 4;
+      } catch (_) {
+        // Some virtual or disconnected interfaces reject multicast options.
+      }
+    }
     sockets.add(socket);
     var nextProbe = 0;
+    var closed = false;
+    void closeSocket() {
+      if (closed) return;
+      closed = true;
+      sockets.remove(socket);
+      socket.close();
+    }
+
+    rearmProbes.add(() {
+      if (closed || done.isCompleted || nextProbe < probes.length) return;
+      nextProbe = 0;
+      socket.writeEventsEnabled = true;
+    });
+
     socket.listen((event) {
       if (event == RawSocketEvent.write) {
+        if (nextProbe >= probes.length) {
+          socket.writeEventsEnabled = false;
+          return;
+        }
         // A zero-byte send means the socket would block. Retry this probe
         // when it becomes writable again, within the same discovery window.
         if (socket.send(probes[nextProbe], target, 1900) > 0) nextProbe++;
@@ -86,31 +130,31 @@ Future<List<DlnaRenderer>> discoverDlna({String? address}) async {
         return;
       }
       if (event != RawSocketEvent.read) return;
-      final response = socket.receive();
-      if (response == null ||
-          (address != null && response.address != target) ||
-          pending.length >= 24) {
-        return;
+      while (pending.length < 24) {
+        final response = socket.receive();
+        if (response == null) break;
+        if (address != null && response.address != target) continue;
+        final location = dlnaLocation(response);
+        if (location == null) continue;
+        pending.putIfAbsent(location, () async {
+          try {
+            final device = await DlnaRenderer.describe(
+              location,
+              response.address,
+              local,
+            );
+            if (address != null && !done.isCompleted) done.complete();
+            return device;
+          } catch (_) {
+            // An unavailable or malformed device must not hide other TVs.
+            return null;
+          }
+        });
       }
-      final location = dlnaLocation(response);
-      if (location == null) return;
-      pending.putIfAbsent(location, () async {
-        try {
-          final device = await DlnaRenderer.describe(
-            location,
-            response.address,
-            local,
-          );
-          if (address != null && !done.isCompleted) done.complete();
-          return device;
-        } catch (_) {
-          // An unavailable or malformed device must not hide other TVs.
-          return null;
-        }
-      });
-    }, onError: (Object _) => socket.close());
+    }, onError: (Object _) => closeSocket(), onDone: closeSocket);
   }
 
+  Timer? retryTimer;
   try {
     for (final interface in interfaces) {
       for (final local in interface.addresses) {
@@ -124,14 +168,23 @@ Future<List<DlnaRenderer>> discoverDlna({String? address}) async {
       }
     }
     if (sockets.isEmpty) return const [];
+    // Wi-Fi multicast packets are frequently dropped under AP power saving;
+    // send a second round of probes within the same discovery window.
+    retryTimer = Timer(const Duration(milliseconds: 600), () {
+      for (final rearm in rearmProbes) {
+        rearm();
+      }
+    });
     await done.future.timeout(
       const Duration(milliseconds: 2400),
       onTimeout: () {},
     );
   } finally {
-    for (final socket in sockets) {
+    retryTimer?.cancel();
+    for (final socket in sockets.toList()) {
       socket.close();
     }
+    sockets.clear();
   }
   final devices = await Future.wait(pending.values);
   return {
@@ -178,8 +231,8 @@ Future<XmlDocument> _request(Uri uri, {String? action, String? body}) async {
         }
         data.add(chunk);
       }
-      final text = utf8.decode(data.takeBytes()).trim();
-      if (text.contains('<!DOCTYPE')) {
+      final text = utf8.decode(data.takeBytes(), allowMalformed: true).trim();
+      if (_doctype.hasMatch(text)) {
         throw const FormatException('Unexpected DTD');
       }
       return XmlDocument.parse(text);

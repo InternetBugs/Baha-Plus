@@ -84,6 +84,7 @@ class SystemProxyHttpClient implements HttpClient {
   final Duration _proxyCacheTtl;
   final DateTime Function() _now;
   final _ProxyCache _proxyCache;
+  bool _customFindProxy = false;
   static final _invalidHost = RegExp(r'[\s;]');
   static final _invalidCredential = RegExp(r'[\s;@]');
 
@@ -191,6 +192,7 @@ class SystemProxyHttpClient implements HttpClient {
     Uri url,
     Future<HttpClientRequest> Function() action,
   ) async {
+    if (_customFindProxy) return action();
     await _resolveProxies(url);
     final key = _cacheKey(url);
     final entry = _proxyCache.entries[key];
@@ -322,7 +324,10 @@ class SystemProxyHttpClient implements HttpClient {
   ) => _delegate.badCertificateCallback = callback;
 
   @override
-  set findProxy(String Function(Uri url)? f) => _delegate.findProxy = f;
+  set findProxy(String Function(Uri url)? f) {
+    _customFindProxy = f != null;
+    _delegate.findProxy = f ?? _findProxy;
+  }
 
   @override
   bool get autoUncompress => _delegate.autoUncompress;

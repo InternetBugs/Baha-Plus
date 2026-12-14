@@ -75,7 +75,7 @@ class NativeHttpPlayback extends ChangeNotifier {
   bool _adAcknowledged = false, _progressPending = false;
   bool _progressDirty = false, _progressForceEnded = false;
   bool _contentStarted = false, _wasPlaying = false, _wasActive = false;
-  bool _endedReported = false;
+  bool _endedReported = false, _castEnded = false;
   int _revision = 0;
   int _lastAdSeconds = -1;
   bool _lastCanSkipAd = false;
@@ -364,7 +364,34 @@ class NativeHttpPlayback extends ChangeNotifier {
   }
 
   PlaybackState _project(PlaybackState value) {
-    if (!_ad) return value;
+    if (!_ad) {
+      if (_castEnded) {
+        if (!value.paused ||
+            value.phase != PlaybackPhase.content ||
+            value.position < value.duration - 1) {
+          _castEnded = false;
+        } else if (!value.ended) {
+          return PlaybackState(
+            phase: value.phase,
+            surfaceReady: value.surfaceReady,
+            paused: true,
+            buffering: false,
+            ended: true,
+            muted: value.muted,
+            position: value.duration,
+            duration: value.duration,
+            buffered: value.buffered,
+            bufferedRanges: value.bufferedRanges,
+            downloadBytesPerSecond: value.downloadBytesPerSecond,
+            rate: value.rate,
+            qualities: value.qualities,
+            quality: value.quality,
+            hasDanmaku: value.hasDanmaku,
+          );
+        }
+      }
+      return value;
+    }
     return PlaybackState(
       phase: value.phase == PlaybackPhase.content
           ? PlaybackPhase.advertisement
@@ -585,6 +612,7 @@ class NativeHttpPlayback extends ChangeNotifier {
         local == null) {
       return;
     }
+    _castEnded = false;
     final cast = _cast = DlnaCast(
       device: device,
       player: local,
@@ -614,13 +642,17 @@ class NativeHttpPlayback extends ChangeNotifier {
     final local = player;
     if (cast == null || local == null || cast.closing) return;
     final position = _state.position;
-    final play = resume ?? (cast.ready ? !_state.paused : cast.wasPlaying);
+    final ended = cast.ready && _state.ended;
+    final play =
+        resume ??
+        (ended ? false : (cast.ready ? !_state.paused : cast.wasPlaying));
     await cast.close();
     if (_disposed || _closing != null || failureStage != null) return;
     watch.discontinuity();
     try {
       if (cast.ready) await local.command('seek', position);
       if (_disposed || _closing != null || failureStage != null) return;
+      _castEnded = ended;
       _cast = null;
       _mediaChanged(local.state);
       if (play && _foreground) await command('play', null);
@@ -642,6 +674,14 @@ class NativeHttpPlayback extends ChangeNotifier {
       adWatch.discontinuity();
     }
     try {
+      if (_cast == null && _castEnded) {
+        if (action == 'play') {
+          _castEnded = false;
+          await player?.command('seek', 0);
+        } else if (action == 'seek') {
+          _castEnded = false;
+        }
+      }
       final result =
           await (_cast?.command(action, value) ??
               player?.command(action, value)) ??
@@ -666,7 +706,11 @@ class NativeHttpPlayback extends ChangeNotifier {
     adWatch.discontinuity();
     final cast = _cast;
     if (!active && cast != null) {
-      if (!cast.ready || !await cast.command('pause', null)) {
+      if (!cast.ready) {
+        await stopCasting(resume: false);
+      } else if (!await cast.command('pause', null) &&
+          !_foreground &&
+          identical(_cast, cast)) {
         await stopCasting(resume: false);
       }
     }

@@ -22,6 +22,7 @@ class _Television {
   String state = 'STOPPED', time = '00:00:00';
   String control = 'control';
   String? playlist;
+  List<int>? rawDeviceXml;
   Completer<void>? holdMedia;
   final mediaReceived = Completer<void>();
 
@@ -41,7 +42,10 @@ class _Television {
     final response = request.response;
     response.headers.contentType = ContentType('text', 'xml', charset: 'utf-8');
     if (request.uri.path == '/device.xml') {
-      response.write('''
+      if (rawDeviceXml case final bytes?) {
+        response.add(bytes);
+      } else {
+        response.write('''
         <root xmlns="urn:schemas-upnp-org:device-1-0">
           <URLBase>${location.resolve('/upnp/')}</URLBase>
           <device>
@@ -53,6 +57,7 @@ class _Television {
             </service></serviceList>
           </device>
         </root>''');
+      }
     } else {
       expect(request.uri.path, '/upnp/control');
       expect(request.method, 'POST');
@@ -119,6 +124,16 @@ void main() {
     );
     const valid = 'http://192.168.1.5:49152/root.xml';
     expect(location(valid), Uri.parse(valid));
+    expect(
+      dlnaLocation(
+        Datagram(
+          utf8.encode('HTTP/1.0 200 OK\r\nLOCATION: $valid\r\n\r\n'),
+          InternetAddress('192.168.1.5'),
+          1900,
+        ),
+      ),
+      Uri.parse(valid),
+    );
     expect(location(valid, sender: '192.168.1.6'), isNull);
     expect(location('http://localhost/config'), isNull);
     expect(location('http://example.org@192.168.1.5/device'), isNull);
@@ -166,6 +181,37 @@ void main() {
       tv.control = 'http://192.168.1.2/control';
       await expectLater(tv.describe(), throwsFormatException);
     });
+
+    test(
+      'tolerates malformed UTF-8 bytes and rejects lowercase DOCTYPE',
+      () async {
+        tv.rawDeviceXml = [
+          ...utf8.encode('''
+            <root xmlns="urn:schemas-upnp-org:device-1-0">
+              <URLBase>${tv.location.resolve('/upnp/')}</URLBase>
+              <device>
+                <deviceType>urn:schemas-upnp-org:device:MediaRenderer:1</deviceType>
+                <friendlyName>TV </friendlyName>
+                <modelDescription>'''),
+          0xFF,
+          0xFE,
+          ...utf8.encode('''</modelDescription>
+                <serviceList><service>
+                  <serviceType>urn:schemas-upnp-org:service:AVTransport:1</serviceType>
+                  <controlURL>control</controlURL>
+                </service></serviceList>
+              </device>
+            </root>'''),
+        ];
+        final renderer = await tv.describe();
+        expect(renderer.name, 'TV');
+
+        tv.rawDeviceXml = utf8.encode(
+          '<!doctype root><root xmlns="urn:schemas-upnp-org:device-1-0"/>',
+        );
+        await expectLater(tv.describe(), throwsFormatException);
+      },
+    );
 
     test('advertisements cannot be cast', () async {
       final session = await prepare(ads: true);
@@ -273,6 +319,41 @@ void main() {
         await Future.wait([connecting, closing]);
         expect(tv.actions, ['SetAVTransportURI', 'Stop']);
         expect(video.playing, isEmpty);
+      },
+    );
+
+    test(
+      'completing on TV preserves ended state and replays cleanly on play',
+      () async {
+        final fixture = HttpFixture(ads: false);
+        final session = await prepare(fixture: fixture);
+        await session.castTo(await tv.describe());
+        expect(await session.command('seek', 1195.5), isTrue);
+        tv.state = 'STOPPED';
+        await Future<void>.delayed(const Duration(milliseconds: 1250));
+        expect(session.state.castDevice, isNull);
+        expect(session.state.ended, isTrue);
+        expect(session.state.paused, isTrue);
+        expect(session.state.position, 1200);
+        expect(issues, isEmpty);
+        expect(await session.command('play', null), isTrue);
+        expect(video.seeks.last, Duration.zero);
+        expect(session.state.ended, isFalse);
+        expect(video.playing, isNotEmpty);
+      },
+    );
+
+    test(
+      'disconnecting after consecutive poll failures skips Stop timeout',
+      () async {
+        final session = await prepare();
+        await session.castTo(await tv.describe());
+        tv.actions.clear();
+        tv.reject = 'GetTransportInfo';
+        await Future<void>.delayed(const Duration(milliseconds: 3500));
+        expect(session.state.castDevice, isNull);
+        expect(issues, [DlnaIssue.disconnected]);
+        expect(tv.actions, isNot(contains('Stop')));
       },
     );
 

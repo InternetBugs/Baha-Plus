@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import '../core/playback_state.dart';
 import 'dlna_renderer.dart';
@@ -124,7 +125,8 @@ class DlnaCast {
       if (status == 'STOPPED' || status == 'NO_MEDIA_PRESENT') {
         _ownsMedia = false;
         _paused = true;
-        final ended = _position >= _duration - 3;
+        final margin = min(5.0, _duration * 0.25);
+        final ended = _duration > 0 && _position >= _duration - margin;
         if (ended) _position = _duration;
         _publish(ended: ended);
         onEnd(ended ? null : DlnaIssue.disconnected);
@@ -159,6 +161,7 @@ class DlnaCast {
     } catch (_) {
       if (closing) return;
       if (++_misses >= 3) {
+        _ownsMedia = false;
         onEnd(DlnaIssue.disconnected);
         return;
       }

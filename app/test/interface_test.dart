@@ -1234,6 +1234,12 @@ void main() {
     await frames(tester);
     await tester.tap(find.byKey(const ValueKey('dlna-manual')));
     await frames(tester);
+    expect(
+      tester
+          .widget<GlassTextField>(find.byKey(const ValueKey('dlna-ip')))
+          .keyboardType,
+      TextInputType.url,
+    );
     final input = find.descendant(
       of: find.byKey(const ValueKey('dlna-ip')),
       matching: find.byType(EditableText),
@@ -1261,11 +1267,62 @@ void main() {
     expect(find.textContaining('Living Room'), findsOneWidget);
     expect(find.byKey(const ValueKey('player-danmaku-button')), findsNothing);
     expect(find.byKey(const ValueKey('player-mute-button')), findsNothing);
+    expect(
+      tester
+          .widget<Row>(
+            find.descendant(
+              of: find.byKey(const ValueKey('player-bottom-right-wing')),
+              matching: find.byType(Row),
+            ),
+          )
+          .children,
+      hasLength(1),
+    );
     await tester.tap(button);
     await frames(tester);
     expect(find.byKey(const ValueKey('dlna-stop')), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey('dlna-stop')));
     await frames(tester);
+    // Unmounting an open DLNA menu must release the menu-hold counter so
+    // fullscreen controls can still hide cleanly.
+    store.playback.value = const PlaybackState(
+      phase: PlaybackPhase.content,
+      surfaceReady: true,
+      paused: false,
+      buffering: false,
+      duration: 1200,
+    );
+    await frames(tester);
+    await tester.tap(button);
+    await frames(tester);
+    store.playback.value = const PlaybackState(
+      phase: PlaybackPhase.content,
+      surfaceReady: true,
+      paused: true,
+      buffering: false,
+      ended: true,
+      duration: 1200,
+    );
+    await frames(tester);
+    store.playback.value = const PlaybackState(
+      phase: PlaybackPhase.content,
+      surfaceReady: true,
+      paused: false,
+      buffering: false,
+      duration: 1200,
+    );
+    await frames(tester);
+    await tester.tapAt(const Offset(120, 120));
+    await frames(tester);
+    final topFade = tester.widget<AnimatedOpacity>(
+      find
+          .ancestor(
+            of: find.byKey(const ValueKey('player-fullscreen-close')),
+            matching: find.byType(AnimatedOpacity),
+          )
+          .first,
+    );
+    expect(topFade.opacity, 0);
     expect(tester.takeException(), isNull);
   });
 

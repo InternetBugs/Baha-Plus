@@ -229,4 +229,29 @@ void main() {
       await handled;
     },
   );
+
+  test(
+    'clients with a custom findProxy skip platform proxy resolution',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final proxy = _DeviceProxy(server.port);
+      final client = SystemHttpOverrides(
+        platformProxy: proxy,
+      ).createHttpClient(null)..findProxy = (_) => 'DIRECT';
+      addTearDown(() async {
+        client.close(force: true);
+        await server.close(force: true);
+      });
+      final handled = server.first.then((request) async {
+        request.response.write('lan-direct');
+        await request.response.close();
+      });
+      final response = await (await client.getUrl(
+        Uri.parse('http://127.0.0.1:${server.port}/device.xml'),
+      )).close();
+      expect(await utf8.decodeStream(response), 'lan-direct');
+      expect(proxy.requests, isEmpty);
+      await handled;
+    },
+  );
 }

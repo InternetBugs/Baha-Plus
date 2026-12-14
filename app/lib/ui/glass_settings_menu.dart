@@ -31,6 +31,8 @@ class GlassSettingsOption<T> {
 class GlassSettingsMenuController {
   _GlassSettingsMenuState? _state;
 
+  void open() => _state?._open();
+
   void close() => _state?._close();
 
   void toggle() => _state?._toggle();
@@ -145,6 +147,7 @@ GlassMenuItem _buildMenuItem(
   required VoidCallback onTap,
   Widget? trailing,
   List<Widget>? submenu,
+  bool enabled = true,
   bool forceDark = false,
 }) {
   final ink = _menuInkColor(context, forceDark: forceDark);
@@ -157,6 +160,7 @@ GlassMenuItem _buildMenuItem(
     iconSize: iconSize,
     iconColor: ink,
     icon: icon,
+    enabled: enabled,
     titleStyle: _settingsTextStyle(
       context,
     ).copyWith(color: ink, fontSize: 16, fontWeight: FontWeight.w400),
@@ -199,6 +203,7 @@ GlassMenuItem glassSettingsActionItem(
   required String title,
   required VoidCallback onTap,
   IconData? icon,
+  bool enabled = true,
   bool forceDark = false,
 }) => _buildMenuItem(
   context,
@@ -209,6 +214,7 @@ GlassMenuItem glassSettingsActionItem(
   maxHeight: 70,
   iconSize: 18,
   icon: icon == null ? null : Icon(icon, size: 18),
+  enabled: enabled,
   forceDark: forceDark,
   onTap: onTap,
 );
@@ -314,8 +320,11 @@ class _GlassSettingsMenuState extends State<GlassSettingsMenu> {
 
   @override
   void dispose() {
+    final wasOpen = _isOpen;
+    _isOpen = false;
     widget.controller?._detach(this);
     _detachHistoryEntry(checkRoute: false);
+    if (wasOpen) widget.onClose?.call();
     super.dispose();
   }
 

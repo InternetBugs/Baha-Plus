@@ -4,6 +4,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart'
     show DragStartBehavior, HorizontalDragGestureRecognizer, kTouchSlop;
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../core/models.dart';
@@ -62,7 +63,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   bool _restoringHoldSpeed = false;
   bool _fullscreen = false;
   bool _isTablet = false;
-  bool _settingsMenuOpen = false;
+  int _openMenus = 0;
+  bool get _menuOpen => _openMenus > 0;
   bool _apronScrubbing = false;
   bool? _silentPauseToggleTarget;
   PlaybackPhase? _controlPhase;
@@ -74,6 +76,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Object? _companionCacheKey;
   Widget? _companionCacheWidget;
   final _settingsMenuController = GlassSettingsMenuController();
+  final _dlnaMenuController = GlassSettingsMenuController();
   final _inlinePlayerKey = GlobalKey(debugLabel: 'inline-player');
   final _videoSurfaceKey = GlobalKey(debugLabel: 'player-video-surface');
   final _fullscreenSliderKey = GlobalKey(debugLabel: 'fullscreen-slider');
@@ -184,11 +187,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   void _revealControls() {
+    if (!mounted) return;
     _silentPauseToggleTarget = null;
     _hideTimer?.cancel();
-    if (!_controlsVisible.value && mounted) _controlsVisible.value = true;
+    if (!_controlsVisible.value) _controlsVisible.value = true;
     final state = store.playback.value;
-    if (!_settingsMenuOpen &&
+    if (!_menuOpen &&
         _scrubPosition.value == null &&
         store.playerFullscreen &&
         (store.playerLocked ||
@@ -200,9 +204,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   void _hideControls() {
-    if (_settingsMenuOpen) return;
+    if (_menuOpen || !mounted) return;
     _hideTimer?.cancel();
-    if (_controlsVisible.value && mounted) _controlsVisible.value = false;
+    if (_controlsVisible.value) _controlsVisible.value = false;
   }
 
   void _toggleControls() {
@@ -222,19 +226,20 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   }
 
   Future<void> _withMenuHold(Future<void> Function() action) async {
-    _settingsMenuOpen = true;
-    _hideTimer?.cancel();
+    _onMenuOpen();
     try {
       await action();
     } finally {
-      _settingsMenuOpen = false;
-      if (mounted) _revealControls();
+      _onMenuClose();
     }
   }
 
   void _setLocked(bool locked) {
     _silentPauseToggleTarget = null;
-    if (locked) _settingsMenuController.close();
+    if (locked) {
+      _settingsMenuController.close();
+      _dlnaMenuController.close();
+    }
     store.setPlayerLocked(locked);
     _revealControls();
   }
@@ -260,6 +265,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     if (_fullscreen == store.playerFullscreen) return;
     _silentPauseToggleTarget = null;
     _settingsMenuController.close();
+    _dlnaMenuController.close();
     _fullscreen = store.playerFullscreen;
     _revealControls();
     unawaited(_screenMode(_fullscreen));
@@ -1022,54 +1028,62 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             fit: StackFit.expand,
             children: [
               if (chrome.castDevice case final name?)
-                Align(
-                  alignment: store.playerFullscreen
-                      ? const Alignment(0, -.47)
-                      : const Alignment(0, .2),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    child: GlassContainer(
-                      key: const ValueKey('dlna-status'),
-                      useOwnLayer: true,
-                      platformViewBackdrop: true,
-                      settings: _overlayActionGlass,
-                      shape: const LiquidRoundedSuperellipse(borderRadius: 22),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 11,
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          if (chrome.buffering)
-                            const CupertinoActivityIndicator(
-                              color: Colors.white,
-                            )
-                          else
-                            const Icon(
-                              CupertinoIcons.tv_fill,
-                              size: 20,
-                              color: Colors.white,
-                            ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              store
-                                  .t(
-                                    chrome.surfaceReady
-                                        ? 'castPlaying'
-                                        : 'castConnecting',
-                                  )
-                                  .replaceAll('{name}', name),
-                              style: const TextStyle(
+                Positioned.fill(
+                  top: store.playerFullscreen
+                      ? safe.top + (tablet ? 62 : 58)
+                      : 0,
+                  bottom: store.playerFullscreen ? (tablet ? 76 : 68) : 0,
+                  child: Align(
+                    alignment: store.playerFullscreen
+                        ? const Alignment(0, -.55)
+                        : const Alignment(0, .2),
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: GlassContainer(
+                        key: const ValueKey('dlna-status'),
+                        useOwnLayer: true,
+                        platformViewBackdrop: true,
+                        settings: _overlayActionGlass,
+                        shape: const LiquidRoundedSuperellipse(
+                          borderRadius: 22,
+                        ),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 11,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (chrome.buffering)
+                              const CupertinoActivityIndicator(
                                 color: Colors.white,
-                                fontSize: 15,
+                              )
+                            else
+                              const Icon(
+                                CupertinoIcons.tv_fill,
+                                size: 20,
+                                color: Colors.white,
                               ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                            const SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                store
+                                    .t(
+                                      chrome.surfaceReady
+                                          ? 'castPlaying'
+                                          : 'castConnecting',
+                                    )
+                                    .replaceAll('{name}', name),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 15,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -1630,6 +1644,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   (casting || (chrome.canControl && !chrome.ended)))
                 DlnaMenu(
                   key: ObjectKey(store.nativeHttpPlayback),
+                  controller: _dlnaMenuController,
                   store: store,
                   casting: casting,
                   onOpen: _onMenuOpen,
@@ -1877,6 +1892,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       final wingSlotWidth = tablet ? 36.0 : 34.0;
       final wingIconSize = tablet ? 19.5 : 18.5;
       final wingGap = tablet ? 12.0 : 10.0;
+      final utilityActions = _fullscreenUtilityActions(
+        chrome,
+        hasEpisodes: hasEpisodes,
+        width: wingSlotWidth,
+        height: wingHeight,
+        iconSize: wingIconSize,
+      );
       return Row(
         key: const ValueKey('video-glass-controls'),
         crossAxisAlignment: CrossAxisAlignment.end,
@@ -1913,25 +1935,24 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             height: wingHeight,
             shape: LiquidRoundedSuperellipse(borderRadius: wingHeight / 2),
             settings: _fullscreenWingGlass,
-            padding: const EdgeInsets.only(left: 13, right: 4),
+            padding: EdgeInsets.only(
+              left: 13,
+              right: utilityActions.isEmpty ? 13 : 4,
+            ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 durationText,
-                const SizedBox(width: 8),
-                const SizedBox(
-                  width: 1,
-                  height: 16,
-                  child: ColoredBox(color: Color(0x33FFFFFF)),
-                ),
-                const SizedBox(width: 2),
-                ..._fullscreenUtilityActions(
-                  chrome,
-                  hasEpisodes: hasEpisodes,
-                  width: wingSlotWidth,
-                  height: wingHeight,
-                  iconSize: wingIconSize,
-                ),
+                if (utilityActions.isNotEmpty) ...[
+                  const SizedBox(width: 8),
+                  const SizedBox(
+                    width: 1,
+                    height: 16,
+                    child: ColoredBox(color: Color(0x33FFFFFF)),
+                  ),
+                  const SizedBox(width: 2),
+                  ...utilityActions,
+                ],
               ],
             ),
           ),
@@ -2068,13 +2089,21 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       height == 0 ? store.t('automaticQuality') : '${height}p';
 
   void _onMenuOpen() {
-    _settingsMenuOpen = true;
+    _openMenus++;
     _hideTimer?.cancel();
   }
 
   void _onMenuClose() {
-    _settingsMenuOpen = false;
-    _revealControls();
+    if (_openMenus > 0) _openMenus--;
+    if (!mounted) return;
+    if (SchedulerBinding.instance.schedulerPhase ==
+        SchedulerPhase.persistentCallbacks) {
+      SchedulerBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _revealControls();
+      });
+    } else {
+      _revealControls();
+    }
   }
 
   Widget _settingsButton({
