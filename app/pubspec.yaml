@@ -23,6 +23,7 @@ dependencies:
   video_player: ^2.14.1
   http: ^1.6.0
   html: ^0.15.7
+  xml: ^6.6.1
   package_info_plus: ^10.2.2
   pub_semver: ^2.2.1
   url_launcher: ^6.3.2

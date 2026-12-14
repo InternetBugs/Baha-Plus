@@ -28,6 +28,8 @@
 	<array><string>zh-Hans</string><string>zh-Hant</string></array>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>搜尋同一 Wi-Fi 的 DLNA 電視，並將您選擇的影片投放到電視上。</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsArbitraryLoadsForMedia</key>

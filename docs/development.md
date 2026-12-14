@@ -192,6 +192,16 @@ Android／iOS 统一使用 ExoPlayer／AVPlayer；旧播放开关不再提供回
 iOS Now Playing 使用原生媒体时钟，系统控制转交当前原生会话；退出时先释放解码器，
 再清理系统媒体会话。旧版本遗留的后台缓存下载仅取消，不重新启动缓存网关。
 
+### DLNA 电视投屏
+
+正片开始后，在播放页顶部点电视图标。手机和电视需在同一局域网，电视需支持 DLNA
+MediaRenderer 和 HLS 播放。自动搜索使用 SSDP，手动输入电视的局域网 IPv4 地址时，
+电视需要支持单播 M-SEARCH。Android 当前目标 SDK 36 使用已有的网络权限。
+
+iOS 需要允许本地网络访问。自动搜索还需要 Apple 批准的 Multicast Networking 权限。
+签名描述文件包含该权限时，将 Runner 的 `CODE_SIGN_ENTITLEMENTS` 设为
+`Runner/Dlna.entitlements`。默认保留普通签名兼容性，可使用手动 IP 搜索。
+
 发送功能的测试全部使用离线 transport mock：覆盖正确参数、CSRF、服务器拒绝、重复提交、账号切换、切集、广告和过期文档。测试不会向动画疯实际发布弹幕或留言。只读联机检查使用 GET 验证了真实留言与弹幕返回格式。
 
 ## 设计与字体
