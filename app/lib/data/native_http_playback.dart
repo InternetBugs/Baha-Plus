@@ -569,6 +569,9 @@ class NativeHttpPlayback extends ChangeNotifier {
     }
   }
 
+  Future<List<DlnaRenderer>> findTelevisions({String? address}) =>
+      discoverDlna(address: address);
+
   Future<void> castTo(DlnaRenderer device) async {
     final local = player;
     if (_disposed ||

@@ -1198,6 +1198,77 @@ void main() {
       store.detach(portal);
     },
   );
+  testWidgets('DLNA menu handles no receivers, manual search and fullscreen', (
+    tester,
+  ) async {
+    final store = await launch(tester);
+    await playFixture(
+      store,
+      const Anime(id: '10', title: 'Sample', cover: '', latestVideoId: '20'),
+    );
+    store.playback.value = const PlaybackState(
+      phase: PlaybackPhase.advertisement,
+      surfaceReady: true,
+      duration: 30,
+    );
+    Navigator.of(tester.element(find.byType(AppRoot))).push(
+      CupertinoPageRoute<void>(
+        builder: (_) =>
+            PlayerPage(store: store, video: const SizedBox.expand()),
+      ),
+    );
+    await frames(tester);
+    final button = find.byKey(const ValueKey('player-cast'));
+    expect(button, findsNothing);
+    store.playback.value = const PlaybackState(
+      phase: PlaybackPhase.content,
+      surfaceReady: true,
+      buffering: false,
+      duration: 1200,
+    );
+    await frames(tester);
+    await tester.tap(button);
+    await frames(tester);
+    expect(find.text(store.t('castRetry')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('dlna-search')));
+    await frames(tester);
+    await tester.tap(find.byKey(const ValueKey('dlna-manual')));
+    await frames(tester);
+    final input = find.descendant(
+      of: find.byKey(const ValueKey('dlna-ip')),
+      matching: find.byType(EditableText),
+    );
+    await tester.enterText(input, '8.8.8.8');
+    await tester.tap(find.text(store.t('search')).last);
+    await frames(tester);
+    expect(find.text(store.t('castInvalidIp')), findsOneWidget);
+    await tester.enterText(input, '192.168.1.6');
+    await tester.tap(find.text(store.t('search')).last);
+    await frames(tester);
+    expect(find.text(store.t('castNotFound')), findsOneWidget);
+    await tester.tap(find.text(store.t('cancel')));
+    await frames(tester);
+    store.playback.value = const PlaybackState(
+      phase: PlaybackPhase.content,
+      surfaceReady: true,
+      buffering: false,
+      duration: 1200,
+      castDevice: 'Living Room',
+    );
+    tester.view.physicalSize = const Size(700, 350);
+    store.setPlayerFullscreen(true);
+    await frames(tester);
+    expect(find.textContaining('Living Room'), findsOneWidget);
+    expect(find.byKey(const ValueKey('player-danmaku-button')), findsNothing);
+    expect(find.byKey(const ValueKey('player-mute-button')), findsNothing);
+    await tester.tap(button);
+    await frames(tester);
+    expect(find.byKey(const ValueKey('dlna-stop')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('dlna-stop')));
+    await frames(tester);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('player menus remove their barrier promptly when dismissed', (
     tester,
   ) async {

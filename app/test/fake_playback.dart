@@ -4,6 +4,7 @@ import 'package:baha_plus/core/models.dart';
 import 'package:baha_plus/core/native_danmaku.dart';
 import 'package:baha_plus/core/playback_state.dart';
 import 'package:baha_plus/data/app_store.dart';
+import 'package:baha_plus/data/dlna_renderer.dart';
 import 'package:baha_plus/data/native_http_api.dart';
 import 'package:baha_plus/data/native_http_playback.dart';
 
@@ -45,6 +46,10 @@ class FakeHttpPlayback extends NativeHttpPlayback {
   @override
   Future<bool> command(String action, double? value) async =>
       await onCommand?.call(action, value) ?? true;
+
+  @override
+  Future<List<DlnaRenderer>> findTelevisions({String? address}) async =>
+      const [];
 
   @override
   Future<void> setApplicationActive(bool active) async {

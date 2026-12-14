@@ -436,7 +436,8 @@ void main() {
       final controlsBefore = tester.widget(controlsFinder);
       final toggleBefore = tester.widget(toggleFinder);
       final danmakuBefore = tester.widget(danmakuFinder);
-      final settingsBefore = tester.widget(settingsFinder);
+      final menusBefore = tester.widgetList(settingsFinder).toList();
+      expect(menusBefore, hasLength(2));
 
       // Push 10 position ticks; surrounding glass containers, gesture detector, and
       // menus must remain identical instances without rebuilding.
@@ -451,7 +452,7 @@ void main() {
       expect(identical(tester.widget(controlsFinder), controlsBefore), isTrue);
       expect(identical(tester.widget(toggleFinder), toggleBefore), isTrue);
       expect(identical(tester.widget(danmakuFinder), danmakuBefore), isTrue);
-      expect(identical(tester.widget(settingsFinder), settingsBefore), isTrue);
+      expect(tester.widgetList(settingsFinder), orderedEquals(menusBefore));
       expect(tester.widget<GlassSlider>(sliderFinder).value, 20);
 
       // Switch to fullscreen and wait past the 3-second auto-hide timer.

@@ -104,6 +104,7 @@ class PlayerChromeState {
     required this.buffering,
     required this.ended,
     required this.hasDanmaku,
+    this.castDevice,
     required this.browserError,
     required this.inOpWindow,
     required this.quality,
@@ -125,6 +126,7 @@ class PlayerChromeState {
     buffering: state.buffering,
     ended: state.ended,
     hasDanmaku: state.hasDanmaku,
+    castDevice: state.castDevice,
     browserError: browserError,
     inOpWindow: state.duration >= 300 && state.position < 240,
     quality: state.quality,
@@ -136,6 +138,7 @@ class PlayerChromeState {
   final PlaybackPhase phase;
   final bool surfaceReady, canOperate, canControl, paused, muted, buffering;
   final bool ended, hasDanmaku, browserError, inOpWindow;
+  final String? castDevice;
   final int quality;
   final List<int> qualities;
   final double duration, rate;
@@ -153,6 +156,7 @@ class PlayerChromeState {
           buffering == other.buffering &&
           ended == other.ended &&
           hasDanmaku == other.hasDanmaku &&
+          castDevice == other.castDevice &&
           browserError == other.browserError &&
           inOpWindow == other.inOpWindow &&
           quality == other.quality &&
@@ -171,6 +175,7 @@ class PlayerChromeState {
     buffering,
     ended,
     hasDanmaku,
+    castDevice,
     browserError,
     inOpWindow,
     quality,

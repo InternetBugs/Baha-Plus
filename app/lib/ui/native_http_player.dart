@@ -40,6 +40,9 @@ class NativeHttpPlayer extends StatelessWidget {
     videoOnly:
         mode == PictureInPictureMode.active &&
         defaultTargetPlatform == TargetPlatform.android,
+    allowCasting:
+        mode == PictureInPictureMode.available ||
+        mode == PictureInPictureMode.unavailable,
     onEnterPictureInPicture: mode == PictureInPictureMode.available
         ? environment?.enterPictureInPicture
         : null,

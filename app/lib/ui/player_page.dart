@@ -11,6 +11,7 @@ import '../core/playback_state.dart';
 import '../data/app_store.dart';
 import 'chrome.dart';
 import 'danmaku_panel.dart';
+import 'dlna_menu.dart';
 import 'glass_alert.dart';
 import 'glass_settings_menu.dart';
 import 'layout.dart';
@@ -25,12 +26,14 @@ class PlayerPage extends StatefulWidget {
     required this.store,
     required this.video,
     this.videoOnly = false,
+    this.allowCasting = true,
     this.onEnterPictureInPicture,
     super.key,
   });
   final AppStore store;
   final Widget video;
   final bool videoOnly;
+  final bool allowCasting;
   final Future<bool> Function(Rect surface)? onEnterPictureInPicture;
   @override
   State<PlayerPage> createState() => _PlayerPageState();
@@ -272,6 +275,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final state = store.playback.value;
     return store.applicationActive &&
         !store.playerLocked &&
+        state.castDevice == null &&
         state.canControl &&
         !state.paused &&
         !state.ended &&
@@ -984,7 +988,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   Widget _surface() => Stack(
     fit: StackFit.expand,
     children: [
-      _video(),
+      ValueListenableBuilder(
+        valueListenable: _chromeState,
+        child: _video(),
+        builder: (context, chrome, video) => chrome.castDevice == null
+            ? video!
+            : const ColoredBox(color: Color(0xff101114)),
+      ),
       ListenableBuilder(
         listenable: _surfaceHudListenable,
         builder: (context, child) {
@@ -995,6 +1005,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           final safe = MediaQuery.paddingOf(context);
           final showLoading =
               !store.browserError &&
+              chrome.castDevice == null &&
               !chrome.ended &&
               (chrome.phase == PlaybackPhase.loading ||
                   (chrome.phase == PlaybackPhase.content && chrome.buffering));
@@ -1010,6 +1021,59 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
           return Stack(
             fit: StackFit.expand,
             children: [
+              if (chrome.castDevice case final name?)
+                Align(
+                  alignment: store.playerFullscreen
+                      ? const Alignment(0, -.47)
+                      : const Alignment(0, .2),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    child: GlassContainer(
+                      key: const ValueKey('dlna-status'),
+                      useOwnLayer: true,
+                      platformViewBackdrop: true,
+                      settings: _overlayActionGlass,
+                      shape: const LiquidRoundedSuperellipse(borderRadius: 22),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 11,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (chrome.buffering)
+                            const CupertinoActivityIndicator(
+                              color: Colors.white,
+                            )
+                          else
+                            const Icon(
+                              CupertinoIcons.tv_fill,
+                              size: 20,
+                              color: Colors.white,
+                            ),
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              store
+                                  .t(
+                                    chrome.surfaceReady
+                                        ? 'castPlaying'
+                                        : 'castConnecting',
+                                  )
+                                  .replaceAll('{name}', name),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 15,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
               if (chrome.canControl) _gestureSurface(),
               if (store.playerFullscreen && !store.playerLocked)
                 _fadeWithControls(
@@ -1521,6 +1585,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final slotWidth = fullscreen ? (narrow ? 34.0 : 42.0) : 38.0;
     final iconSize = fullscreen ? (narrow ? 18.0 : 20.0) : 18.5;
     final hasEpisodes = (store.playerDetail?.episodes.length ?? 0) > 1;
+    final casting = chrome.castDevice != null;
     return ValueListenableBuilder(
       valueListenable: store.danmakuSettingsNotifier,
       builder: (context, danmakuSettings, _) {
@@ -1560,7 +1625,27 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   height: capsuleHeight,
                   iconSize: iconSize,
                 ),
-              if (widget.onEnterPictureInPicture != null &&
+              if (widget.allowCasting &&
+                  store.nativeHttpPlayback != null &&
+                  (casting || (chrome.canControl && !chrome.ended)))
+                DlnaMenu(
+                  key: ObjectKey(store.nativeHttpPlayback),
+                  store: store,
+                  casting: casting,
+                  onOpen: _onMenuOpen,
+                  onClose: _onMenuClose,
+                  triggerBuilder: (context, toggle) => _iconAction(
+                    key: const ValueKey('player-cast'),
+                    icon: casting ? CupertinoIcons.tv_fill : CupertinoIcons.tv,
+                    label: casting ? 'castStop' : 'castToTv',
+                    onPressed: toggle,
+                    width: slotWidth,
+                    height: capsuleHeight,
+                    iconSize: iconSize,
+                  ),
+                ),
+              if (!casting &&
+                  widget.onEnterPictureInPicture != null &&
                   chrome.canControl &&
                   !chrome.ended)
                 _iconAction(
@@ -1571,7 +1656,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   width: slotWidth,
                   height: capsuleHeight,
                 ),
-              if (enabled)
+              if (!casting && enabled)
                 _iconAction(
                   key: const ValueKey('player-danmaku-send'),
                   icon: CupertinoIcons.paperplane,
@@ -1583,20 +1668,21 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   height: capsuleHeight,
                   iconSize: iconSize,
                 ),
-              _iconAction(
-                key: const ValueKey('player-danmaku-button'),
-                icon: enabled
-                    ? CupertinoIcons.text_bubble_fill
-                    : CupertinoIcons.text_bubble,
-                label: enabled ? 'hideDanmaku' : 'showDanmaku',
-                onPressed: () => store.setDanmakuSettings(
-                  danmakuSettings.copyWith(enabled: !enabled),
+              if (!casting)
+                _iconAction(
+                  key: const ValueKey('player-danmaku-button'),
+                  icon: enabled
+                      ? CupertinoIcons.text_bubble_fill
+                      : CupertinoIcons.text_bubble,
+                  label: enabled ? 'hideDanmaku' : 'showDanmaku',
+                  onPressed: () => store.setDanmakuSettings(
+                    danmakuSettings.copyWith(enabled: !enabled),
+                  ),
+                  width: slotWidth,
+                  height: capsuleHeight,
+                  iconSize: iconSize,
+                  color: enabled ? Colors.white : Colors.white54,
                 ),
-                width: slotWidth,
-                height: capsuleHeight,
-                iconSize: iconSize,
-                color: enabled ? Colors.white : Colors.white54,
-              ),
               _settingsButton(
                 chrome: chrome,
                 fullscreen: fullscreen,
@@ -1668,17 +1754,18 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     required double height,
     required double iconSize,
   }) => [
-    _iconAction(
-      key: const ValueKey('player-mute-button'),
-      icon: chrome.muted
-          ? CupertinoIcons.speaker_slash_fill
-          : CupertinoIcons.speaker_2_fill,
-      label: chrome.muted ? 'unmutePlayback' : 'mutePlayback',
-      onPressed: () => store.controlPlayer('mute'),
-      width: width,
-      height: height,
-      iconSize: iconSize,
-    ),
+    if (chrome.castDevice == null)
+      _iconAction(
+        key: const ValueKey('player-mute-button'),
+        icon: chrome.muted
+            ? CupertinoIcons.speaker_slash_fill
+            : CupertinoIcons.speaker_2_fill,
+        label: chrome.muted ? 'unmutePlayback' : 'mutePlayback',
+        onPressed: () => store.controlPlayer('mute'),
+        width: width,
+        height: height,
+        iconSize: iconSize,
+      ),
     if (hasEpisodes)
       _iconAction(
         key: const ValueKey('player-fullscreen-episodes'),
@@ -1916,17 +2003,18 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     : null,
               ),
               const Spacer(),
-              _iconAction(
-                icon: chrome.muted
-                    ? CupertinoIcons.speaker_slash_fill
-                    : CupertinoIcons.speaker_2_fill,
-                label: chrome.muted ? 'unmutePlayback' : 'mutePlayback',
-                onPressed: () => store.controlPlayer('mute'),
-                color: color,
-                iconSize: compactInline ? 20 : 23,
-                width: buttonSize,
-                height: buttonSize,
-              ),
+              if (chrome.castDevice == null)
+                _iconAction(
+                  icon: chrome.muted
+                      ? CupertinoIcons.speaker_slash_fill
+                      : CupertinoIcons.speaker_2_fill,
+                  label: chrome.muted ? 'unmutePlayback' : 'mutePlayback',
+                  onPressed: () => store.controlPlayer('mute'),
+                  color: color,
+                  iconSize: compactInline ? 20 : 23,
+                  width: buttonSize,
+                  height: buttonSize,
+                ),
               SizedBox(width: compact ? 2 : 4),
               _iconAction(
                 icon: CupertinoIcons.arrow_up_left_arrow_down_right,
@@ -1979,6 +2067,16 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   String _qualityLabel(int height) =>
       height == 0 ? store.t('automaticQuality') : '${height}p';
 
+  void _onMenuOpen() {
+    _settingsMenuOpen = true;
+    _hideTimer?.cancel();
+  }
+
+  void _onMenuClose() {
+    _settingsMenuOpen = false;
+    _revealControls();
+  }
+
   Widget _settingsButton({
     required PlayerChromeState chrome,
     required bool fullscreen,
@@ -2008,7 +2106,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               ),
           ],
         ),
-      if (chrome.canControl)
+      if (chrome.canControl && chrome.castDevice == null)
         glassSettingsSubmenuItem(
           context,
           key: const ValueKey('player-menu-speed'),
@@ -2056,14 +2154,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         menuAlignment: GlassMenuAlignment.topRight,
         platformViewBackdrop: true,
         forceDark: forceDark,
-        onOpen: () {
-          _settingsMenuOpen = true;
-          _hideTimer?.cancel();
-        },
-        onClose: () {
-          _settingsMenuOpen = false;
-          _revealControls();
-        },
+        onOpen: _onMenuOpen,
+        onClose: _onMenuClose,
         items: items,
         triggerBuilder: (context, toggleMenu) => ExcludeSemantics(
           child: CupertinoButton(

@@ -141,6 +141,7 @@ class GlassAlert extends StatefulWidget {
     required this.actions,
     this.versionDetails,
     this.message,
+    this.content,
     this.notesTitle,
     this.notesBody,
     this.hasNotes = true,
@@ -152,6 +153,7 @@ class GlassAlert extends StatefulWidget {
   final String title;
   final String? versionDetails;
   final String? message;
+  final Widget? content;
   final String? notesTitle;
   final String? notesBody;
   final bool hasNotes;
@@ -260,6 +262,10 @@ class _GlassAlertState extends State<GlassAlert> {
                 color: ink.withValues(alpha: dark ? .82 : .76),
               ),
             ),
+          ],
+          if (widget.content case final content?) ...[
+            const SizedBox(height: 12),
+            content,
           ],
         ],
       ),

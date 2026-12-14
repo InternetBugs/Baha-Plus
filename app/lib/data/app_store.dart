@@ -9,6 +9,7 @@ import '../core/models.dart';
 import '../core/playback_state.dart';
 import '../core/search_folding.dart';
 import 'device_storage.dart';
+import 'dlna_cast.dart';
 import 'home_feed_builder.dart';
 import 'preference_writer.dart';
 import 'official_search.dart';
@@ -1913,6 +1914,14 @@ class AppStore extends ChangeNotifier {
       diagnostics: diagnostics,
       api: nativeHttpApiFactory?.call(),
       cookieLoader: OfficialHttpClient.loadPlaybackCookies,
+      onCastIssue: (issue) {
+        if (_disposed || operation.id != document) return;
+        notice = t(switch (issue) {
+          DlnaIssue.connection => 'castFailed',
+          DlnaIssue.disconnected => 'castDisconnected',
+          DlnaIssue.command => 'castCommandFailed',
+        });
+      },
       onState: (state) => updateNativePlayback(document, state),
     );
     final session = nativeHttpPlayback!;
