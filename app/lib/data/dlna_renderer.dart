@@ -54,39 +54,44 @@ Uri? dlnaLocation(Datagram response) {
 Future<List<DlnaRenderer>> discoverDlna({String? address}) async {
   if (address != null && !isDlnaAddress(address)) return const [];
   final target = InternetAddress(address ?? '239.255.255.250');
-  final socket = await RawDatagramSocket.bind(InternetAddress.anyIPv4, 0);
+  final interfaces = await NetworkInterface.list(
+    type: InternetAddressType.IPv4,
+    includeLinkLocal: true,
+  );
+  final sockets = <RawDatagramSocket>[];
   final pending = <Uri, Future<DlnaRenderer?>>{};
   final done = Completer<void>();
-  try {
-    socket.listen(
-      (event) {
-        if (event != RawSocketEvent.read) return;
-        final response = socket.receive();
-        if (response == null ||
-            (address != null && response.address != target) ||
-            pending.length >= 24) {
-          return;
+
+  // Bind each search to a specific local IP. The interface which received
+  // the TV's reply is also the one to advertise in the HLS URLs.
+  Future<void> search(InternetAddress local) async {
+    final socket = await RawDatagramSocket.bind(local, 0);
+    sockets.add(socket);
+    socket.listen((event) {
+      if (event != RawSocketEvent.read) return;
+      final response = socket.receive();
+      if (response == null ||
+          (address != null && response.address != target) ||
+          pending.length >= 24) {
+        return;
+      }
+      final location = dlnaLocation(response);
+      if (location == null) return;
+      pending.putIfAbsent(location, () async {
+        try {
+          final device = await DlnaRenderer.describe(
+            location,
+            response.address,
+            local,
+          );
+          if (address != null && !done.isCompleted) done.complete();
+          return device;
+        } catch (_) {
+          // An unavailable or malformed device must not hide other TVs.
+          return null;
         }
-        final location = dlnaLocation(response);
-        if (location == null) return;
-        pending.putIfAbsent(location, () async {
-          try {
-            final device = await DlnaRenderer.describe(
-              location,
-              response.address,
-            );
-            if (address != null && !done.isCompleted) done.complete();
-            return device;
-          } catch (_) {
-            // An unavailable or malformed device must not hide other TVs.
-            return null;
-          }
-        });
-      },
-      onError: (Object _) {
-        if (!done.isCompleted) done.complete();
-      },
-    );
+      });
+    }, onError: (Object _) => socket.close());
     for (final service in [_renderer, _transport]) {
       socket.send(
         ascii.encode(
@@ -99,12 +104,29 @@ Future<List<DlnaRenderer>> discoverDlna({String? address}) async {
         1900,
       );
     }
+  }
+
+  try {
+    for (final interface in interfaces) {
+      for (final local in interface.addresses) {
+        if (!isDlnaAddress(local.address)) continue;
+        try {
+          await search(local);
+        } on SocketException {
+          // A disconnected interface should not interrupt Wi-Fi discovery.
+          continue;
+        }
+      }
+    }
+    if (sockets.isEmpty) return const [];
     await done.future.timeout(
       const Duration(milliseconds: 2400),
       onTimeout: () {},
     );
   } finally {
-    socket.close();
+    for (final socket in sockets) {
+      socket.close();
+    }
   }
   final devices = await Future.wait(pending.values);
   return {
@@ -121,30 +143,10 @@ String _child(XmlElement element, String name) =>
         .trim() ??
     '';
 
-Future<({XmlDocument xml, InternetAddress local})> _request(
-  Uri uri, {
-  String? action,
-  String? body,
-}) async {
-  // Use the interface selected by the OS for this TV, even with a VPN or
-  // multiple active interfaces. The TV needs this address to fetch the HLS.
-  late InternetAddress local;
+Future<XmlDocument> _request(Uri uri, {String? action, String? body}) async {
   final client = HttpClient()
     ..connectionTimeout = _timeout
-    ..findProxy = ((_) => 'DIRECT')
-    ..connectionFactory = (uri, _, _) async {
-      final task = await Socket.startConnect(
-        InternetAddress(uri.host),
-        uri.port,
-      );
-      return ConnectionTask.fromSocket(
-        task.socket.then((socket) {
-          local = socket.address;
-          return socket;
-        }),
-        task.cancel,
-      );
-    };
+    ..findProxy = (_) => 'DIRECT';
   try {
     return await (() async {
       final request = await client.openUrl(
@@ -175,7 +177,7 @@ Future<({XmlDocument xml, InternetAddress local})> _request(
       if (text.contains('<!DOCTYPE')) {
         throw const FormatException('Unexpected DTD');
       }
-      return (xml: XmlDocument.parse(text), local: local);
+      return XmlDocument.parse(text);
     })().timeout(_timeout);
   } finally {
     client.close(force: true);
@@ -209,12 +211,13 @@ class DlnaRenderer {
   static Future<DlnaRenderer> describe(
     Uri location,
     InternetAddress sender,
+    InternetAddress local,
   ) async {
     if (!_sameDevice(location, sender)) {
       throw const FormatException('Invalid location');
     }
     final result = await _request(location);
-    final root = result.xml.rootElement;
+    final root = result.rootElement;
     final urlBase = _child(root, 'URLBase');
     final base = urlBase.isEmpty ? location : Uri.parse(urlBase);
     for (final device in root.descendantElements.where(
@@ -246,7 +249,7 @@ class DlnaRenderer {
         return DlnaRenderer._(
           name.isEmpty || name.length > 128 ? sender.address : name,
           sender,
-          result.local,
+          local,
           control,
         );
       }
@@ -286,7 +289,7 @@ class DlnaRenderer {
       action: action,
       body: xml.buildDocument().toXmlString(),
     );
-    return result.xml.descendantElements.firstWhere(
+    return result.descendantElements.firstWhere(
       (e) => e.localName == '${action}Response',
     );
   }

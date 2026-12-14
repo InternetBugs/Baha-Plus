@@ -341,7 +341,7 @@ class NativePlayback extends ChangeNotifier {
       final cache = _cache =
           _cacheFactory?.call() ??
           NativeHlsCache(
-            headers: _mediaHeaders,
+            headers: mediaHeaders,
             onChanged: _publish,
             onDiagnostic: diagnostics.record,
             onSummary: metrics == null
@@ -409,7 +409,7 @@ class NativePlayback extends ChangeNotifier {
     _syncDownloadSampling();
   }
 
-  Map<String, String> get _mediaHeaders => {
+  Map<String, String> get mediaHeaders => {
     'Origin': 'https://ani.gamer.com.tw',
     'Referer': 'https://ani.gamer.com.tw/animeVideo.php',
     'User-Agent': mediaUserAgent ?? userAgent,
@@ -462,7 +462,7 @@ class NativePlayback extends ChangeNotifier {
       final media = quality == 0 ? source.master : source.variants[quality]!;
       next = _SeekAwareVideoPlayerController(
         _cache?.playlist(media) ?? media,
-        httpHeaders: _cache == null ? _mediaHeaders : const {},
+        httpHeaders: _cache == null ? mediaHeaders : const {},
         viewType: viewType,
         videoPlayerOptions: VideoPlayerOptions(
           mixWithOthers: false,

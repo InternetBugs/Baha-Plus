@@ -1,9 +1,18 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:baha_plus/data/app_diagnostics.dart';
+import 'package:baha_plus/data/dlna_cast.dart';
 import 'package:baha_plus/data/dlna_renderer.dart';
+import 'package:baha_plus/data/native_http_playback.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 import 'package:xml/xml.dart';
+
+import 'native_http_api_test.dart' show HttpFixture;
+import 'native_playback_test.dart' show FakeVideo;
 
 class _Television {
   late HttpServer server;
@@ -12,6 +21,9 @@ class _Television {
   String? media, metadata, reject;
   String state = 'STOPPED', time = '00:00:00';
   String control = 'control';
+  String? playlist;
+  Completer<void>? holdMedia;
+  final mediaReceived = Completer<void>();
 
   Future<void> start() async {
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
@@ -19,8 +31,11 @@ class _Television {
     server.listen(_handle);
   }
 
-  Future<DlnaRenderer> describe() =>
-      DlnaRenderer.describe(location, InternetAddress.loopbackIPv4);
+  Future<DlnaRenderer> describe() => DlnaRenderer.describe(
+    location,
+    InternetAddress.loopbackIPv4,
+    InternetAddress.loopbackIPv4,
+  );
 
   Future<void> _handle(HttpRequest request) async {
     final response = request.response;
@@ -58,7 +73,12 @@ class _Television {
           case 'SetAVTransportURI':
             media = command.getElement('CurrentURI')!.innerText;
             metadata = command.getElement('CurrentURIMetaData')!.innerText;
+            mediaReceived.complete();
+            await holdMedia?.future;
           case 'Play':
+            if (Uri.parse(media!).port != server.port) {
+              playlist = await http.read(Uri.parse(media!));
+            }
             state = 'PLAYING';
           case 'Pause':
             state = 'PAUSED_PLAYBACK';
@@ -85,6 +105,10 @@ class _Television {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+  // These tests use a real loopback server in place of a LAN television.
+  HttpOverrides.global = null;
+
   test('SSDP discovery accepts only local HTTP locations on the sender', () {
     Uri? location(String url, {String sender = '192.168.1.5'}) => dlnaLocation(
       Datagram(
@@ -107,8 +131,32 @@ void main() {
 
   group('DLNA television', () {
     late _Television tv;
+    late FakeVideo video;
+    final issues = <DlnaIssue>[];
+
+    Future<NativeHttpPlayback> prepare({
+      bool ads = false,
+      HttpFixture? fixture,
+    }) async {
+      final session = NativeHttpPlayback(
+        document: 'episode',
+        videoId: '40190',
+        preferredQuality: 360,
+        diagnostics: AppDiagnostics.instance,
+        api: (fixture ?? HttpFixture(ads: ads)).api(),
+        skipAgeConfirmation: true,
+        onCastIssue: issues.add,
+        onState: (_) {},
+      );
+      addTearDown(session.close);
+      await session.prepare();
+      return session;
+    }
 
     setUp(() async {
+      video = FakeVideo();
+      VideoPlayerPlatform.instance = video;
+      issues.clear();
       tv = _Television();
       await tv.start();
     });
@@ -118,6 +166,97 @@ void main() {
       tv.control = 'http://192.168.1.2/control';
       await expectLater(tv.describe(), throwsFormatException);
     });
+
+    test('advertisements cannot be cast', () async {
+      final session = await prepare(ads: true);
+      expect(session.isAdvertisement, isTrue);
+      await session.castTo(await tv.describe());
+      expect(tv.actions, isEmpty);
+      expect(video.playing, isNotEmpty);
+    });
+
+    test(
+      'casts only the current playlist and transfers progress back',
+      () async {
+        final session = await prepare();
+        await session.castTo(await tv.describe());
+        expect(session.state.castDevice, '客厅 & TV');
+        expect(video.playing, isEmpty);
+        expect(tv.time, '00:00:10');
+        expect(tv.playlist, contains('#EXTINF:1200'));
+        expect(tv.playlist, isNot(contains('akamaized')));
+        expect(tv.metadata, isNot(contains('akamaized')));
+        final url = Uri.parse(tv.media!);
+        expect(
+          (await http.get(url.replace(path: '/wrong/0.m3u8'))).statusCode,
+          404,
+        );
+        expect(await session.command('pause', null), isTrue);
+        expect(tv.state, 'PAUSED_PLAYBACK');
+        expect(await session.command('seek', 115), isTrue);
+        expect(tv.time, '00:01:55');
+        expect(session.state.position, 115);
+        expect(await session.command('play', null), isTrue);
+        tv.time = '00:02:03';
+        await Future<void>.delayed(const Duration(milliseconds: 1350));
+        expect(session.state.position, 123);
+        await session.stopCasting();
+        expect(session.state.castDevice, isNull);
+        expect(video.seeks.last, const Duration(seconds: 123));
+        expect(video.playing, isNotEmpty);
+        expect(tv.actions.last, 'Stop');
+        await expectLater(http.get(url), throwsA(isA<http.ClientException>()));
+        expect(issues, isEmpty);
+      },
+    );
+
+    test(
+      'a rejected Play restores local playback and releases the TV',
+      () async {
+        final session = await prepare();
+        tv.reject = 'Play';
+        await session.castTo(await tv.describe());
+        expect(tv.actions.last, 'Stop');
+        expect(session.state.castDevice, isNull);
+        expect(video.playing, isNotEmpty);
+        expect(issues, [DlnaIssue.connection]);
+      },
+    );
+
+    test(
+      'background pause and final progress use the television clock',
+      () async {
+        final fixture = HttpFixture(ads: false);
+        final session = await prepare(fixture: fixture);
+        await session.castTo(await tv.describe());
+        await session.command('seek', 385);
+        await session.setApplicationActive(false);
+        expect(tv.state, 'PAUSED_PLAYBACK');
+        await session.setApplicationActive(true);
+        expect(session.state.paused, isTrue);
+        await session.close();
+        expect(tv.state, 'STOPPED');
+        final progress = fixture.requests.lastWhere(
+          (r) => r.url.path == '/ajax/elapse.php',
+        );
+        expect(progress.url.queryParameters['time'], '385');
+      },
+    );
+
+    test(
+      'closing during handoff revokes the relay and prevents late Play',
+      () async {
+        final session = await prepare();
+        tv.holdMedia = Completer<void>();
+        final connecting = session.castTo(await tv.describe());
+        await tv.mediaReceived.future;
+        final closing = session.close();
+        tv.holdMedia!.complete();
+        await Future.wait([connecting, closing]);
+        expect(tv.actions, ['SetAVTransportURI', 'Stop']);
+        expect(video.playing, isEmpty);
+      },
+    );
 
     test(
       'exchanges escaped DIDL metadata and transport commands over HTTP',

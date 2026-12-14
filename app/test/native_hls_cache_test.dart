@@ -72,6 +72,22 @@ void main() {
     if (await directory.exists()) await directory.delete(recursive: true);
   });
 
+  test('a DLNA relay rejects other peers even with the full URL', () async {
+    final relay = NativeHlsCache(
+      headers: const {},
+      receiver: (
+        local: InternetAddress.loopbackIPv4,
+        peer: InternetAddress('192.168.1.7'),
+      ),
+      maxBytes: 0,
+    )..seedPlaylist(master, media);
+    addTearDown(relay.close);
+    await relay.start();
+    final url = relay.playlist(master);
+    expect((await local.get(url)).statusCode, 404);
+    expect(relay.servedPlaylist, isFalse);
+  });
+
   test(
     'fixed 1080p reuses the prepared playlist without requesting the first variant',
     () async {

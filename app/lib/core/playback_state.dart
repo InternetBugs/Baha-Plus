@@ -31,6 +31,7 @@ class PlaybackState {
     this.qualities = const [],
     this.quality = 0,
     this.hasDanmaku = false,
+    this.castDevice,
   });
 
   factory PlaybackState.fromJson(Json body) {
@@ -90,6 +91,7 @@ class PlaybackState {
   final List<int> qualities;
   final int quality;
   final bool hasDanmaku;
+  final String? castDevice;
   bool get canOperate =>
       surfaceReady &&
       duration > 0 &&
@@ -115,7 +117,8 @@ class PlaybackState {
           rate == other.rate &&
           listEquals(qualities, other.qualities) &&
           quality == other.quality &&
-          hasDanmaku == other.hasDanmaku;
+          hasDanmaku == other.hasDanmaku &&
+          castDevice == other.castDevice;
 
   @override
   int get hashCode => Object.hash(
@@ -134,6 +137,7 @@ class PlaybackState {
     Object.hashAll(qualities),
     quality,
     hasDanmaku,
+    castDevice,
   );
 
   static List<PlaybackBufferRange>? _parseBufferedRanges(dynamic raw) {

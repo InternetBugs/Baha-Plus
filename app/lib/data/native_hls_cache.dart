@@ -68,7 +68,7 @@ class _TransientMediaError implements Exception {
   final bool isTimeout;
 }
 
-/// A session-only HLS cache for AVPlayer's otherwise disposable media buffer.
+/// Session-only HLS cache for AVPlayer, or a relay to a single DLNA receiver.
 ///
 /// Only URLs registered from the authorized CDN's playlists can be requested.
 /// Signed URLs and encryption keys stay in memory; complete encrypted media
@@ -79,6 +79,7 @@ class NativeHlsCache {
     this.onChanged,
     this.onDiagnostic,
     this.onSummary,
+    this.receiver,
     this.maxBytes = 256 * 1024 * 1024,
     this.retryDelay = const Duration(milliseconds: 200),
     http.Client? client,
@@ -92,6 +93,9 @@ class NativeHlsCache {
        _createDirectory = createDirectory ?? _temporaryDirectory;
 
   final Map<String, String> _headers;
+  final ({InternetAddress local, InternetAddress peer})? receiver;
+  bool _servedPlaylist = false;
+  bool get servedPlaylist => _servedPlaylist;
   final Duration retryDelay;
   final RetryingHttpClientPool _pool;
   final Future<Directory> Function() _createDirectory;
@@ -181,9 +185,12 @@ class NativeHlsCache {
 
   Future<void> _start() async {
     if (_closed) throw StateError('Media cache is closed');
-    _directory = await _createDirectory();
+    if (maxBytes > 0) _directory = await _createDirectory();
     if (_closed) return;
-    _server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    _server = await HttpServer.bind(
+      receiver?.local ?? InternetAddress.loopbackIPv4,
+      0,
+    );
     if (_closed) {
       await _server!.close(force: true);
       return;
@@ -193,6 +200,15 @@ class NativeHlsCache {
 
   Uri playlist(Uri source) =>
       Uri.parse(_localUrl(_register(source, _Kind.playlist)));
+
+  bool ownsUrl(String url) {
+    final server = _server;
+    return !_closed &&
+        server != null &&
+        url.startsWith(
+          'http://${server.address.address}:${server.port}/$_token/',
+        );
+  }
 
   void seedPlaylist(Uri uri, String body) {
     if (_closed) throw StateError('Media cache is closed');
@@ -220,7 +236,7 @@ class NativeHlsCache {
   String _localUrl(_Resource resource) {
     final server = _server;
     if (_closed || server == null) throw StateError('Media cache is not ready');
-    return 'http://127.0.0.1:${server.port}/$_token/${resource.id}${resource.extension}';
+    return 'http://${server.address.address}:${server.port}/$_token/${resource.id}${resource.extension}';
   }
 
   /// Report only whole segments whose keys and initialization data are cached.
@@ -278,6 +294,8 @@ class NativeHlsCache {
           : null;
       final resource = _byId[id];
       if (_closed ||
+          (receiver != null &&
+              request.connectionInfo?.remoteAddress != receiver!.peer) ||
           path.length != 2 ||
           path.first != _token ||
           request.uri.hasQuery ||
@@ -373,6 +391,7 @@ class NativeHlsCache {
       }
       response.contentLength = max(0, end - start + 1);
       if (request.method == 'GET' && size > 0) {
+        if (resource.kind == _Kind.playlist) _servedPlaylist = true;
         if (diskFile != null) {
           streamingFile = true;
           await response.addStream(diskFile.openRead(start, end + 1));
@@ -458,7 +477,9 @@ class NativeHlsCache {
     }
     final http.StreamedResponse response;
     try {
-      response = await client.send(request).timeout(const Duration(seconds: 20));
+      response = await client
+          .send(request)
+          .timeout(const Duration(seconds: 20));
     } on TimeoutException {
       throw const _TransientMediaError(
         'Media response timed out',
@@ -556,7 +577,7 @@ class NativeHlsCache {
       resource.memory = data;
       _invalidateBufferedRanges();
       onChanged?.call();
-    } else if (data.length <= maxBytes) {
+    } else if (maxBytes > 0 && data.length <= maxBytes) {
       resource.writeBehind = data;
       _writes = _writes.then((_) async {
         var changed = false;

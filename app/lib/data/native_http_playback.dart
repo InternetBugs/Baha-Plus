@@ -8,6 +8,8 @@ import '../core/models.dart';
 import '../core/native_danmaku.dart';
 import '../core/playback_state.dart';
 import 'app_diagnostics.dart';
+import 'dlna_cast.dart';
+import 'dlna_renderer.dart';
 import 'native_http_api.dart';
 import 'native_playback.dart';
 import 'playback_metrics.dart';
@@ -21,6 +23,7 @@ class NativeHttpPlayback extends ChangeNotifier {
     this.metrics,
     required this.onState,
     required this.diagnostics,
+    this.onCastIssue,
     this.skipAgeConfirmation = false,
     this.checkpoint,
     Duration Function()? now,
@@ -48,6 +51,7 @@ class NativeHttpPlayback extends ChangeNotifier {
   final bool skipAgeConfirmation;
   final void Function(PlaybackState) onState;
   final AppDiagnostics diagnostics;
+  final void Function(DlnaIssue)? onCastIssue;
   final PlaybackMetrics? metrics;
   final Json? checkpoint;
   final NativeHttpApi api;
@@ -61,6 +65,7 @@ class NativeHttpPlayback extends ChangeNotifier {
   final watch = NativeHttpWatchClock(), adWatch = NativeHttpWatchClock();
   NativeHttpPreparation? preparation;
   NativePlayback? player;
+  DlnaCast? _cast;
   PlaybackState _state = const PlaybackState();
   PlaybackState get state => _state;
   String? failureStage;
@@ -382,7 +387,7 @@ class NativeHttpPlayback extends ChangeNotifier {
   }
 
   void _mediaChanged(PlaybackState value) {
-    if (_disposed || failureStage != null) return;
+    if (_disposed || failureStage != null || _cast != null) return;
     // Once skipAd() is transitioning out of a completed ad, ignore late EOF or
     // seek errors emitted by the retiring ad decoder.
     if (_ad && _finishingAd) return;
@@ -396,7 +401,7 @@ class NativeHttpPlayback extends ChangeNotifier {
 
   void _tick() {
     if (_disposed || failureStage != null || player == null) return;
-    final value = player!.state;
+    final value = _cast == null ? player!.state : _state;
     final running = _foreground && !value.paused && !value.buffering;
     final active = _foreground && !value.paused;
     if (_ad) {
@@ -499,7 +504,7 @@ class NativeHttpPlayback extends ChangeNotifier {
       _progressPending = true;
     }
     final revision = _revision;
-    final value = player!.state;
+    final value = _state;
     final seconds = watch.total;
     _reports = _reports.then((_) async {
       if (!progress) {
@@ -513,7 +518,7 @@ class NativeHttpPlayback extends ChangeNotifier {
           _progressDirty = _progressForceEnded = false;
           await _sendReport(
             revision,
-            player!.state,
+            _state,
             watch.total,
             progress: true,
             forceEnded: ended,
@@ -564,6 +569,65 @@ class NativeHttpPlayback extends ChangeNotifier {
     }
   }
 
+  Future<void> castTo(DlnaRenderer device) async {
+    final local = player;
+    if (_disposed ||
+        !_foreground ||
+        _closing != null ||
+        _cast != null ||
+        !_contentStarted ||
+        _ad ||
+        !_state.canControl ||
+        _state.ended ||
+        local == null) {
+      return;
+    }
+    final wasPlaying = !_state.paused;
+    final cast = _cast = DlnaCast(
+      device: device,
+      player: local,
+      onState: (state) {
+        if (_disposed || _closing != null || failureStage != null) return;
+        _publish(state, notify: false);
+        _tick();
+      },
+      onIssue: (issue) => onCastIssue?.call(issue),
+      onEnd: (issue) => unawaited(stopCasting(resume: false, issue: issue)),
+    );
+    watch.discontinuity();
+    try {
+      final paused = await local.command('pause', null);
+      if (cast.closing) return;
+      if (paused) await cast.start(preparation!.title);
+    } catch (_) {
+      // Restore local playback below if pausing the decoder failed.
+    }
+    if (!cast.closing && !cast.ready) {
+      await stopCasting(resume: wasPlaying, issue: DlnaIssue.connection);
+    }
+  }
+
+  Future<void> stopCasting({bool? resume, DlnaIssue? issue}) async {
+    final cast = _cast;
+    final local = player;
+    if (cast == null || local == null || cast.closing) return;
+    final position = _state.position;
+    final play = resume ?? !_state.paused;
+    await cast.close();
+    if (_disposed || _closing != null || failureStage != null) return;
+    watch.discontinuity();
+    try {
+      if (cast.ready) await local.command('seek', position);
+      if (_disposed || _closing != null || failureStage != null) return;
+      _cast = null;
+      _mediaChanged(local.state);
+      if (play && _foreground) await command('play', null);
+      if (issue != null && !_disposed) onCastIssue?.call(issue);
+    } catch (error) {
+      _fail(error, _revision);
+    }
+  }
+
   Future<bool> command(String action, double? value) async {
     if (_disposed ||
         failureStage != null ||
@@ -576,7 +640,10 @@ class NativeHttpPlayback extends ChangeNotifier {
       adWatch.discontinuity();
     }
     try {
-      final result = await player?.command(action, value) ?? false;
+      final result =
+          await (_cast?.command(action, value) ??
+              player?.command(action, value)) ??
+          false;
       if (result && action == 'seek' && !_disposed && _closing == null) {
         _seekReportTimer?.cancel();
         _seekReportTimer = Timer(
@@ -595,7 +662,13 @@ class NativeHttpPlayback extends ChangeNotifier {
     _foreground = active;
     watch.discontinuity();
     adWatch.discontinuity();
-    await player?.setApplicationActive(active);
+    final cast = _cast;
+    if (!active && cast != null) {
+      if (!cast.ready || !await cast.command('pause', null)) {
+        await stopCasting(resume: false);
+      }
+    }
+    await player?.setApplicationActive(_foreground);
     if (!active && _contentStarted) _report(progress: true);
     if (!_disposed) {
       _lastCanSkipAd = canSkipAd;
@@ -622,6 +695,7 @@ class NativeHttpPlayback extends ChangeNotifier {
     metrics?.close();
     _timer?.cancel();
     _seekReportTimer?.cancel();
+    unawaited(_cast?.close());
     unawaited(player?.pause().catchError((Object _) {}));
     diagnostics.record('player.http-failed', {
       'stage': failure.stage,
@@ -643,6 +717,7 @@ class NativeHttpPlayback extends ChangeNotifier {
     if (_disposed) return released;
     metrics?.close();
     _seekReportTimer?.cancel();
+    unawaited(_cast?.close());
     try {
       await player?.pause();
     } finally {
@@ -673,6 +748,9 @@ class NativeHttpPlayback extends ChangeNotifier {
     player = null;
     current?.dispose();
     released = current?.released ?? _retiringPlayer ?? Future.value();
+    if (_cast case final cast?) {
+      released = Future.wait([released, cast.close()]).then<void>((_) {});
+    }
     super.dispose();
   }
 }

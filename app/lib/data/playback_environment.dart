@@ -106,6 +106,7 @@ class PlaybackEnvironment {
         !store.showsPlayer ||
         store.playerLocked ||
         !state.canControl ||
+        state.castDevice != null ||
         state.ended ||
         session?.isAdvertisement != false ||
         video == null ||
