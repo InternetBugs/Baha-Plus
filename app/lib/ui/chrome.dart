@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../core/models.dart';
 import '../data/app_store.dart';
+import 'player_glass.dart';
 
 const brandBlue = Color(0xff007aff);
 final _numericEpisodeRe = RegExp(r'^\d+(?:\.\d+)?$');
@@ -620,10 +621,11 @@ class _GlassNoticeToastState extends State<GlassNoticeToast> {
 /// Apple SF Symbols-style Picture-in-Picture glyph matching CupertinoIcons
 /// stroke weight and rounded corners without relying on Material Icons.
 class PipIcon extends StatelessWidget {
-  const PipIcon({this.size, this.color, super.key});
+  const PipIcon({this.size, this.color, this.shadows, super.key});
 
   final double? size;
   final Color? color;
+  final List<Shadow>? shadows;
 
   @override
   Widget build(BuildContext context) {
@@ -632,15 +634,18 @@ class PipIcon extends StatelessWidget {
     final effectiveColor = color ?? theme.color ?? CupertinoColors.white;
     return SizedBox.square(
       dimension: effectiveSize,
-      child: CustomPaint(painter: _PipIconPainter(effectiveColor)),
+      child: CustomPaint(
+        painter: _PipIconPainter(effectiveColor, shadows: shadows),
+      ),
     );
   }
 }
 
 class _PipIconPainter extends CustomPainter {
-  const _PipIconPainter(this.color);
+  const _PipIconPainter(this.color, {this.shadows});
 
   final Color color;
+  final List<Shadow>? shadows;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -653,12 +658,9 @@ class _PipIconPainter extends CustomPainter {
       width: frameWidth,
       height: frameHeight,
     );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(frameRect, Radius.circular(s * 0.16)),
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = stroke,
+    final frameRRect = RRect.fromRectAndRadius(
+      frameRect,
+      Radius.circular(s * 0.16),
     );
     final inset = stroke * 1.35;
     final pipWidth = frameWidth * 0.44;
@@ -669,15 +671,44 @@ class _PipIconPainter extends CustomPainter {
       pipWidth,
       pipHeight,
     );
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(pipRect, Radius.circular(s * 0.09)),
-      Paint()..color = color,
+    final pipRRect = RRect.fromRectAndRadius(
+      pipRect,
+      Radius.circular(s * 0.09),
     );
+    if (shadows case final list? when list.isNotEmpty) {
+      for (final shadow in list) {
+        final blur = shadow.blurSigma > 0
+            ? MaskFilter.blur(BlurStyle.normal, shadow.blurSigma)
+            : null;
+        canvas.drawRRect(
+          frameRRect.shift(shadow.offset),
+          Paint()
+            ..color = shadow.color
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = stroke
+            ..maskFilter = blur,
+        );
+        canvas.drawRRect(
+          pipRRect.shift(shadow.offset),
+          Paint()
+            ..color = shadow.color
+            ..maskFilter = blur,
+        );
+      }
+    }
+    canvas.drawRRect(
+      frameRRect,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = stroke,
+    );
+    canvas.drawRRect(pipRRect, Paint()..color = color);
   }
 
   @override
   bool shouldRepaint(covariant _PipIconPainter oldDelegate) =>
-      oldDelegate.color != color;
+      oldDelegate.color != color || oldDelegate.shadows != shadows;
 }
 
 class Artwork extends StatelessWidget {
@@ -1169,6 +1200,7 @@ class GlassActionPill extends StatelessWidget {
     this.trailingIcon,
     this.useOwnLayer = false,
     this.platformViewBackdrop = false,
+    this.playerTone,
     this.settings,
     this.foregroundColor,
     super.key,
@@ -1185,6 +1217,7 @@ class GlassActionPill extends StatelessWidget {
   final IconData? trailingIcon;
   final bool useOwnLayer;
   final bool platformViewBackdrop;
+  final PlayerGlassTone? playerTone;
   final LiquidGlassSettings? settings;
   final Color? foregroundColor;
 
@@ -1196,14 +1229,17 @@ class GlassActionPill extends StatelessWidget {
         .toDouble();
     final fg = foregroundColor ?? brandBlue;
     final hPad = horizontalPadding ?? (width == null ? 18.0 : 12.0);
-    final content = Padding(
+    final shape = LiquidRoundedSuperellipse(borderRadius: effectiveHeight / 2);
+    final tone = playerTone;
+    final shadows = tone != null ? playerGlassGlyphShadows : null;
+    final inner = Padding(
       padding: EdgeInsets.symmetric(horizontal: hPad),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           if (icon != null) ...[
-            Icon(icon, size: fontSize + 1, color: fg),
+            Icon(icon, size: fontSize + 1, color: fg, shadows: shadows),
             const SizedBox(width: 6),
           ],
           Flexible(
@@ -1215,27 +1251,58 @@ class GlassActionPill extends StatelessWidget {
                 color: fg,
                 fontSize: fontSize,
                 fontWeight: FontWeight.w600,
+                shadows: shadows,
               ),
             ),
           ),
           if (trailingIcon != null) ...[
             const SizedBox(width: 6),
-            Icon(trailingIcon, size: fontSize - 1, color: fg),
+            Icon(trailingIcon, size: fontSize - 1, color: fg, shadows: shadows),
           ],
         ],
       ),
     );
-    final button = GlassButton.custom(
-      shape: LiquidRoundedSuperellipse(borderRadius: effectiveHeight / 2),
+    final Widget content = tone != null
+        ? SizedBox(
+            width: width,
+            height: effectiveHeight,
+            child: PlayerLiquidGlassOpticalLayer(
+              shape: shape,
+              tone: tone,
+              platformViewBackdrop: platformViewBackdrop,
+              child: Center(widthFactor: width == null ? 1.0 : null, child: inner),
+            ),
+          )
+        : inner;
+    final effectiveSettings =
+        settings ??
+        (tone != null ? playerOverlayGlassSettings(context, tone: tone) : null);
+    Widget button = GlassButton.custom(
+      shape: shape,
       useOwnLayer: useOwnLayer,
       platformViewBackdrop: platformViewBackdrop,
-      settings: settings,
+      settings: effectiveSettings,
       label: label,
       onTap: onTap,
       width: width,
       height: effectiveHeight,
       child: content,
     );
+    if (tone != null) {
+      button = DecoratedBox(
+        decoration: ShapeDecoration(
+          shape: shape,
+          shadows: const [
+            BoxShadow(
+              color: Color(0x47000000),
+              blurRadius: 14,
+              blurStyle: BlurStyle.outer,
+            ),
+          ],
+        ),
+        child: button,
+      );
+    }
     if (minWidth != null && width == null) {
       return ConstrainedBox(
         constraints: BoxConstraints(minWidth: minWidth!),

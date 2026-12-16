@@ -12,12 +12,8 @@ import '../data/playback_environment.dart';
 import 'chrome.dart';
 import 'native_http_consent.dart';
 import 'native_video_surface.dart';
+import 'player_glass.dart';
 import 'player_page.dart';
-
-final _darkOverlayGlass = mediaGlass.copyWith(
-  backerColor: const Color(0x66000000),
-  saturation: 1.0,
-);
 
 class NativeHttpPlayer extends StatelessWidget {
   const NativeHttpPlayer({required this.store, this.environment, super.key});
@@ -319,7 +315,7 @@ class _NativeHttpSessionOverlays extends StatelessWidget {
                       key: const ValueKey('http-playback-retry'),
                       useOwnLayer: true,
                       platformViewBackdrop: true,
-                      settings: _darkOverlayGlass,
+                      playerTone: PlayerGlassTone.prominent,
                       foregroundColor: Colors.white,
                       label: store.t('retry'),
                       onTap: store.retryPlayback,
@@ -353,13 +349,6 @@ class AdSkipCapsule extends StatefulWidget {
 class _AdSkipCapsuleState extends State<AdSkipCapsule> {
   bool _pressed = false;
 
-  static final _countdownGlass = _darkOverlayGlass;
-  static final _actionGlass = LiquidGlassSettings.ios27Dark.copyWith(
-    glassColor: const Color(0x3DFFFFFF),
-    backerColor: const Color(0x78101014),
-    saturation: 1.1,
-  );
-
   @override
   void didUpdateWidget(covariant AdSkipCapsule oldWidget) {
     super.didUpdateWidget(oldWidget);
@@ -383,16 +372,15 @@ class _AdSkipCapsuleState extends State<AdSkipCapsule> {
         onTapCancel: enabled ? () => setState(() => _pressed = false) : null,
         onTap: enabled ? widget.onSkip : null,
         child: AnimatedScale(
-          scale: !reduceMotion && _pressed ? 0.95 : 1.0,
+          scale: !reduceMotion && _pressed ? 0.94 : 1.0,
           duration: reduceMotion
               ? Duration.zero
               : const Duration(milliseconds: 110),
           curve: Curves.easeOutCubic,
-          child: GlassContainer(
-            useOwnLayer: true,
-            platformViewBackdrop: true,
+          child: PlayerLiquidGlass(
+            tone: enabled ? PlayerGlassTone.prominent : PlayerGlassTone.clear,
+            pressHighlight: _pressed ? 1.0 : 0.0,
             shape: const LiquidRoundedSuperellipse(borderRadius: 20),
-            settings: enabled ? _actionGlass : _countdownGlass,
             padding: EdgeInsets.symmetric(
               horizontal: enabled ? 14 : 13,
               vertical: 8,
@@ -403,10 +391,11 @@ class _AdSkipCapsuleState extends State<AdSkipCapsule> {
                 Text(
                   widget.label,
                   style: TextStyle(
-                    color: enabled ? Colors.white : const Color(0xD9FFFFFF),
+                    color: enabled ? Colors.white : const Color(0xE6FFFFFF),
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
                     fontFeatures: const [FontFeature.tabularFigures()],
+                    shadows: playerGlassGlyphShadows,
                     decoration: TextDecoration.none,
                   ),
                 ),
@@ -416,6 +405,7 @@ class _AdSkipCapsuleState extends State<AdSkipCapsule> {
                     CupertinoIcons.forward_end_fill,
                     color: Colors.white,
                     size: 13,
+                    shadows: playerGlassGlyphShadows,
                   ),
                 ],
               ],

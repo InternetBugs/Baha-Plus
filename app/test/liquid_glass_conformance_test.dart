@@ -5,8 +5,10 @@ import 'package:baha_plus/ui/chrome.dart';
 import 'package:baha_plus/ui/glass_alert.dart';
 import 'package:baha_plus/ui/layout.dart';
 import 'package:baha_plus/ui/native_http_player.dart';
+import 'package:baha_plus/ui/player_glass.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 
@@ -166,6 +168,10 @@ void main() {
     expect(glass.useOwnLayer, isTrue);
     expect(glass.platformViewBackdrop, isTrue);
     expect(glass.shape, isA<LiquidRoundedSuperellipse>());
+    expect(glass.quality, isNull);
+    expect(glass.settings?.bodyMode, GlassBodyMode.clear);
+    expect(glass.settings?.backerColor, isNull);
+    expect(glass.settings?.blur, lessThanOrEqualTo(3.0));
     expect(find.byIcon(CupertinoIcons.forward_end_fill), findsNothing);
     await tester.tap(capsule);
     expect(skipped, 0);
@@ -195,6 +201,116 @@ void main() {
     expect(skipped, 1);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets(
+    'PlayerLiquidGlass and PlayerGlassCircleButton render clear iOS 26 glass optics across tones, tiers, and accessibility modes',
+    (tester) async {
+      var taps = 0;
+      var longPresses = 0;
+
+      for (final quality in GlassQuality.values) {
+        for (final highContrast in [false, true]) {
+          await tester.pumpWidget(
+            LiquidGlassWidgets.wrap(
+              brightnessResolver: Theme.maybeBrightnessOf,
+              theme: GlassThemeData.simple(quality: quality),
+              child: MediaQuery(
+                data: MediaQueryData(
+                  highContrast: highContrast,
+                  disableAnimations: highContrast,
+                ),
+                child: MaterialApp(
+                  home: Scaffold(
+                    backgroundColor: Colors.black,
+                    body: Center(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          for (final tone in PlayerGlassTone.values)
+                            PlayerLiquidGlass(
+                              key: ValueKey('tone-${tone.name}'),
+                              tone: tone,
+                              shape: const LiquidRoundedSuperellipse(
+                                borderRadius: 18,
+                              ),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 6,
+                              ),
+                              child: Text(tone.name),
+                            ),
+                          PlayerGlassCircleButton(
+                            key: const ValueKey('test-circle-btn'),
+                            size: 52,
+                            iconSize: 24,
+                            icon: CupertinoIcons.play_fill,
+                            opticalOffset: const Offset(2, 0),
+                            semanticLabel: 'play',
+                            onPressed: () => taps++,
+                            onLongPress: () => longPresses++,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pump();
+
+          final clearGlass = tester.widget<GlassContainer>(
+            find.descendant(
+              of: find.byKey(const ValueKey('tone-clear')),
+              matching: find.byType(GlassContainer),
+            ),
+          );
+          expect(clearGlass.useOwnLayer, isTrue);
+          expect(clearGlass.platformViewBackdrop, isTrue);
+          expect(clearGlass.quality, isNull);
+          expect(clearGlass.settings?.bodyMode, GlassBodyMode.clear);
+          expect(clearGlass.settings?.backerColor, isNull);
+          expect(clearGlass.settings?.saturation, 1.0);
+          expect(clearGlass.settings?.blur, lessThanOrEqualTo(3.0));
+          expect(
+            clearGlass.settings!.glassColor.a,
+            highContrast ? greaterThan(0.35) : lessThan(0.25),
+          );
+
+          final scrubberGlass = tester.widget<GlassContainer>(
+            find.descendant(
+              of: find.byKey(const ValueKey('tone-scrubber')),
+              matching: find.byType(GlassContainer),
+            ),
+          );
+          expect(scrubberGlass.settings?.blur, lessThanOrEqualTo(2.0));
+          expect(tester.takeException(), isNull);
+        }
+      }
+
+      final circleBtn = find.byKey(const ValueKey('test-circle-btn'));
+      expect(tester.getSize(circleBtn), const Size(52, 52));
+      final buttonGlass = tester.widget<GlassContainer>(
+        find.descendant(of: circleBtn, matching: find.byType(GlassContainer)),
+      );
+      expect(
+        buttonGlass.shape,
+        const LiquidRoundedSuperellipse(borderRadius: 26),
+      );
+      await tester.tap(circleBtn);
+      await tester.pump();
+      await tester.longPress(circleBtn);
+      await tester.pump();
+      expect(taps, 1);
+      expect(longPresses, 1);
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.space);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      expect(taps, 3);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'EpisodeChipButton, GlassActionPill, and GlassNavigationRail use superellipse glass styling',
