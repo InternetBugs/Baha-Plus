@@ -5,6 +5,7 @@ import 'package:liquid_glass_widgets/liquid_glass_widgets.dart';
 import '../core/models.dart';
 import '../data/app_store.dart';
 import 'chrome.dart';
+import 'player_glass.dart';
 
 Future<void> showFullscreenEpisodesDialog({
   required BuildContext context,
@@ -12,19 +13,17 @@ Future<void> showFullscreenEpisodesDialog({
   required Anime anime,
   required List<Episode> episodes,
   required String? currentId,
-  required LiquidGlassSettings closeGlass,
 }) => showGeneralDialog<void>(
   context: context,
   barrierDismissible: true,
   barrierLabel: CupertinoLocalizations.of(context).modalBarrierDismissLabel,
-  barrierColor: const Color(0x8a000000),
+  barrierColor: const Color(0x70000000),
   transitionDuration: const Duration(milliseconds: 160),
   pageBuilder: (dialogContext, _, _) => _FullscreenEpisodesDialog(
     store: store,
     anime: anime,
     episodes: episodes,
     currentId: currentId,
-    closeGlass: closeGlass,
   ),
   transitionBuilder: (dialogContext, animation, _, child) {
     if (MediaQuery.disableAnimationsOf(dialogContext)) return child;
@@ -49,14 +48,12 @@ class _FullscreenEpisodesDialog extends StatefulWidget {
     required this.anime,
     required this.episodes,
     required this.currentId,
-    required this.closeGlass,
   });
 
   final AppStore store;
   final Anime anime;
   final List<Episode> episodes;
   final String? currentId;
-  final LiquidGlassSettings closeGlass;
 
   @override
   State<_FullscreenEpisodesDialog> createState() =>
@@ -111,15 +108,9 @@ class _FullscreenEpisodesDialogState extends State<_FullscreenEpisodesDialog> {
               maxWidth: math.min(520.0, availableWidth),
               maxHeight: math.min(420.0, availableHeight),
             ),
-            child: GlassContainer(
-              useOwnLayer: true,
-              platformViewBackdrop: true,
+            child: PlayerLiquidGlass(
+              tone: PlayerGlassTone.panel,
               shape: shape,
-              settings: LiquidGlassSettings.ios27Dark.copyWith(
-                backerColor: const Color(0xcc141418),
-                saturation: 1.0,
-              ),
-              padding: EdgeInsets.zero,
               child: Theme(
                 data: Theme.of(context).copyWith(
                   brightness: Brightness.dark,
@@ -148,15 +139,11 @@ class _FullscreenEpisodesDialogState extends State<_FullscreenEpisodesDialog> {
                                 ),
                               ),
                             ),
-                            GlassIconButton(
+                            PlayerGlassCircleButton(
                               size: 36,
                               iconSize: 17,
                               semanticLabel: widget.store.t('close'),
-                              settings: widget.closeGlass,
-                              icon: const Icon(
-                                CupertinoIcons.xmark,
-                                color: Colors.white,
-                              ),
+                              icon: CupertinoIcons.xmark,
                               onPressed: () => Navigator.pop(context),
                             ),
                           ],

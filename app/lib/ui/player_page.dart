@@ -19,6 +19,7 @@ import 'layout.dart';
 import 'player_companion_section.dart';
 import 'player_controls.dart';
 import 'player_episodes_dialog.dart';
+import 'player_glass.dart';
 
 /// The complete app playback page. The session-owned video surface is passed
 /// in so changing layouts never creates a second official player or session.
@@ -85,47 +86,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
   // from the screen edge belongs to the system panel (status bar, notification
   // shade, Control Center), so a slightly slanted pull must not fast-forward.
   static const double _topSeekExemptHeight = 56;
-  static final _overlayActionGlass = mediaGlass.copyWith(
-    backerColor: const Color(0x58000000),
-    saturation: 1.0,
+  static final _portraitControlGlassDark = playerInlineGlassSettings(
+    dark: true,
   );
-  static final _fullscreenControlGlass = LiquidGlassSettings.ios27Dark.copyWith(
-    backerColor: const Color(0x72101014),
-    saturation: 1.0,
-  );
-  static final _fullscreenWingGlass = LiquidGlassSettings.ios27Dark.copyWith(
-    backerColor: const Color(0x5A101014),
-    saturation: 1.0,
-  );
-  static final _fullscreenScrubberGlass = LiquidGlassSettings.ios27Dark
-      .copyWith(backerColor: const Color(0x42101014), saturation: 1.0);
-  static final _portraitControlGlassBase = mediaGlass.copyWith(
-    thickness: 16,
-    blur: 6,
-    ambientStrength: .03,
-    chromaticAberration: .02,
-    shadow: const [
-      BoxShadow(
-        color: Color(0x14000000),
-        blurRadius: 18,
-        offset: Offset(0, 6),
-      ),
-      BoxShadow(
-        color: Color(0x06000000),
-        blurRadius: 3,
-        offset: Offset(0, 1),
-      ),
-    ],
-  );
-  static final _portraitControlGlassDark = _portraitControlGlassBase.copyWith(
-    glassColor: const Color(0x18ffffff),
-    backerColor: const Color(0x301c1c1e),
-    lightIntensity: .35,
-  );
-  static final _portraitControlGlassLight = _portraitControlGlassBase.copyWith(
-    glassColor: const Color(0x168e8e93),
-    backerColor: Colors.transparent,
-    lightIntensity: .25,
+  static final _portraitControlGlassLight = playerInlineGlassSettings(
+    dark: false,
   );
 
   @override
@@ -902,7 +867,6 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         anime: anime,
         episodes: detail.episodes,
         currentId: store.playingVideoId,
-        closeGlass: _overlayActionGlass,
       ),
     );
   }
@@ -1039,11 +1003,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                         : const Alignment(0, .2),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 16),
-                      child: GlassContainer(
+                      child: PlayerLiquidGlass(
                         key: const ValueKey('dlna-status'),
-                        useOwnLayer: true,
-                        platformViewBackdrop: true,
-                        settings: _overlayActionGlass,
+                        tone: PlayerGlassTone.clear,
                         shape: const LiquidRoundedSuperellipse(
                           borderRadius: 22,
                         ),
@@ -1063,6 +1025,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                 CupertinoIcons.tv_fill,
                                 size: 20,
                                 color: Colors.white,
+                                shadows: playerGlassGlyphShadows,
                               ),
                             const SizedBox(width: 8),
                             Flexible(
@@ -1077,6 +1040,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 15,
+                                  shadows: playerGlassGlyphShadows,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -1143,14 +1107,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                       child: Center(
                         child: Semantics(
                           liveRegion: true,
-                          child: GlassContainer(
+                          child: PlayerLiquidGlass(
                             key: const ValueKey('player-hold-speed-indicator'),
-                            useOwnLayer: true,
-                            platformViewBackdrop: true,
+                            tone: PlayerGlassTone.clear,
                             shape: const LiquidRoundedSuperellipse(
                               borderRadius: 22,
                             ),
-                            settings: _fullscreenControlGlass,
                             padding: const EdgeInsets.symmetric(
                               horizontal: 16,
                               vertical: 9,
@@ -1162,6 +1124,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                   CupertinoIcons.forward_fill,
                                   color: Colors.white,
                                   size: 17,
+                                  shadows: playerGlassGlyphShadows,
                                 ),
                                 const SizedBox(width: 7),
                                 Text(
@@ -1170,6 +1133,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                     color: Colors.white,
                                     fontSize: 14,
                                     fontWeight: FontWeight.w600,
+                                    shadows: playerGlassGlyphShadows,
                                   ),
                                 ),
                               ],
@@ -1186,14 +1150,12 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   child: IgnorePointer(
                     child: Semantics(
                       label: store.t('playbackProgress'),
-                      child: GlassContainer(
+                      child: PlayerLiquidGlass(
                         key: const ValueKey('player-seek-preview'),
-                        useOwnLayer: true,
-                        platformViewBackdrop: true,
+                        tone: PlayerGlassTone.hud,
                         shape: const LiquidRoundedSuperellipse(
                           borderRadius: 24,
                         ),
-                        settings: _fullscreenControlGlass,
                         padding: const EdgeInsets.symmetric(
                           horizontal: 20,
                           vertical: 14,
@@ -1212,6 +1174,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                         : CupertinoIcons.backward_fill,
                                     color: Colors.white,
                                     size: 24,
+                                    shadows: playerGlassGlyphShadows,
                                   ),
                                   const SizedBox(height: 6),
                                   Text(
@@ -1224,6 +1187,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                       fontFeatures: [
                                         FontFeature.tabularFigures(),
                                       ],
+                                      shadows: playerGlassGlyphShadows,
                                     ),
                                   ),
                                   const SizedBox(height: 2),
@@ -1237,6 +1201,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                       fontFeatures: [
                                         FontFeature.tabularFigures(),
                                       ],
+                                      shadows: playerGlassGlyphShadows,
                                     ),
                                   ),
                                   const SizedBox(height: 8),
@@ -1307,20 +1272,24 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     }
                     return Center(
                       child: IgnorePointer(
-                        child: GlassContainer(
+                        child: PlayerLiquidGlass(
                           key: const ValueKey('player-toggle-flash'),
-                          useOwnLayer: true,
-                          platformViewBackdrop: true,
+                          tone: PlayerGlassTone.clear,
                           width: 64,
                           height: 64,
-                          shape: const LiquidOval(),
-                          settings: _overlayActionGlass,
-                          padding: EdgeInsets.zero,
-                          child: Center(
+                          shape: const LiquidRoundedSuperellipse(
+                            borderRadius: 32,
+                          ),
+                          alignment: Alignment.center,
+                          child: Transform.translate(
+                            offset: flashIcon == CupertinoIcons.play_fill
+                                ? const Offset(2, 0)
+                                : Offset.zero,
                             child: Icon(
                               flashIcon,
                               color: Colors.white,
                               size: 30,
+                              shadows: playerGlassGlyphShadows,
                             ),
                           ),
                         ),
@@ -1553,23 +1522,16 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     required double size,
     required double iconSize,
     VoidCallback? onLongPress,
-  }) => GlassContainer(
-    useOwnLayer: true,
-    platformViewBackdrop: true,
-    width: size,
-    height: size,
-    shape: const LiquidOval(),
-    settings: _overlayActionGlass,
-    padding: EdgeInsets.zero,
-    child: _iconAction(
-      icon: icon,
-      label: label,
-      onPressed: action,
-      width: size,
-      height: size,
-      iconSize: iconSize,
-      onLongPress: onLongPress,
-    ),
+  }) => PlayerGlassCircleButton(
+    icon: icon,
+    semanticLabel: store.t(label),
+    onPressed: action,
+    onLongPress: onLongPress,
+    size: size,
+    iconSize: iconSize,
+    opticalOffset: icon == CupertinoIcons.play_fill
+        ? const Offset(2, 0)
+        : Offset.zero,
   );
 
   Widget _endedNextEpisodePill(Episode episode) {
@@ -1578,7 +1540,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       key: const ValueKey('player-ended-next-episode'),
       useOwnLayer: true,
       platformViewBackdrop: true,
-      settings: _fullscreenControlGlass,
+      playerTone: PlayerGlassTone.prominent,
       foregroundColor: Colors.white,
       height: 42,
       fontSize: 13.5,
@@ -1604,16 +1566,14 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       valueListenable: store.danmakuSettingsNotifier,
       builder: (context, danmakuSettings, _) {
         final enabled = danmakuSettings.enabled;
-        return GlassContainer(
+        return PlayerLiquidGlass(
           key: ValueKey(
             fullscreen
                 ? 'player-top-actions-capsule'
                 : 'player-portrait-actions-capsule',
           ),
-          useOwnLayer: true,
-          platformViewBackdrop: true,
+          tone: PlayerGlassTone.clear,
           shape: LiquidRoundedSuperellipse(borderRadius: capsuleHeight / 2),
-          settings: _overlayActionGlass,
           padding: EdgeInsets.symmetric(
             horizontal: fullscreen ? (narrow ? 4 : 6) : 5,
           ),
@@ -1665,7 +1625,11 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   !chrome.ended)
                 _iconAction(
                   key: const ValueKey('player-picture-in-picture'),
-                  iconWidget: PipIcon(size: iconSize, color: Colors.white),
+                  iconWidget: PipIcon(
+                    size: iconSize,
+                    color: Colors.white,
+                    shadows: playerGlassGlyphShadows,
+                  ),
                   label: 'pictureInPicture',
                   onPressed: () => unawaited(_enterPictureInPicture()),
                   width: slotWidth,
@@ -1697,6 +1661,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   height: capsuleHeight,
                   iconSize: iconSize,
                   color: enabled ? Colors.white : Colors.white54,
+                  glyphShadows: enabled,
                 ),
               _settingsButton(
                 chrome: chrome,
@@ -1823,6 +1788,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       fontSize: fontSize,
       fontWeight: splitBottom ? FontWeight.w600 : FontWeight.w500,
       fontFeatures: const [FontFeature.tabularFigures()],
+      shadows: fullscreen ? playerGlassGlyphShadows : null,
     );
     final positionText = PlaybackTimeText(
       playback: store.playback,
@@ -1837,7 +1803,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       scrub: _scrubPosition,
       format: PlaybackTimeFormat.duration,
       style: timeStyle.copyWith(
-        color: color.withValues(alpha: fullscreen ? .76 : .62),
+        color: color.withValues(alpha: fullscreen ? .82 : .62),
       ),
     );
     final progressBar = PlaybackProgressBar(
@@ -1847,6 +1813,8 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       seekable: seekable,
       thumbRadius: thumbRadius,
       color: color,
+      trackColor: fullscreen ? const Color(0x28FFFFFF) : null,
+      bufferColor: fullscreen ? const Color(0x5AFFFFFF) : null,
       label: store.t('playbackProgress'),
       scrub: _scrubPosition,
       onBeginScrub: _beginScrub,
@@ -1858,12 +1826,10 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
       final hasEpisodes = (store.playerDetail?.episodes.length ?? 0) > 1;
       final scrubberHeight = thumbRadius * 2 + 16;
       if (!splitBottom) {
-        return GlassContainer(
+        return PlayerLiquidGlass(
           key: const ValueKey('video-glass-controls'),
-          useOwnLayer: true,
-          platformViewBackdrop: true,
+          tone: PlayerGlassTone.clear,
           shape: const LiquidRoundedSuperellipse(borderRadius: 16),
-          settings: _fullscreenWingGlass,
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 1),
           child: Row(
             children: [
@@ -1903,38 +1869,33 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
         key: const ValueKey('video-glass-controls'),
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          GlassContainer(
+          PlayerLiquidGlass(
             key: const ValueKey('player-bottom-left-wing'),
-            useOwnLayer: true,
-            platformViewBackdrop: true,
+            tone: PlayerGlassTone.clear,
             height: wingHeight,
             shape: LiquidRoundedSuperellipse(borderRadius: wingHeight / 2),
-            settings: _fullscreenWingGlass,
             padding: const EdgeInsets.symmetric(horizontal: 13),
-            child: Center(child: positionText),
+            alignment: Alignment.center,
+            child: positionText,
           ),
           SizedBox(width: wingGap),
           Expanded(
-            child: GlassContainer(
+            child: PlayerLiquidGlass(
               key: const ValueKey('player-fullscreen-scrubber'),
-              useOwnLayer: true,
-              platformViewBackdrop: true,
+              tone: PlayerGlassTone.scrubber,
               shape: LiquidRoundedSuperellipse(
                 borderRadius: scrubberHeight / 2,
               ),
-              settings: _fullscreenScrubberGlass,
               padding: EdgeInsets.symmetric(horizontal: tablet ? 14 : 12),
               child: progressBar,
             ),
           ),
           SizedBox(width: wingGap),
-          GlassContainer(
+          PlayerLiquidGlass(
             key: const ValueKey('player-bottom-right-wing'),
-            useOwnLayer: true,
-            platformViewBackdrop: true,
+            tone: PlayerGlassTone.clear,
             height: wingHeight,
             shape: LiquidRoundedSuperellipse(borderRadius: wingHeight / 2),
-            settings: _fullscreenWingGlass,
             padding: EdgeInsets.only(
               left: 13,
               right: utilityActions.isEmpty ? 13 : 4,
@@ -1948,7 +1909,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   const SizedBox(
                     width: 1,
                     height: 16,
-                    child: ColoredBox(color: Color(0x33FFFFFF)),
+                    child: ColoredBox(color: Color(0x42FFFFFF)),
                   ),
                   const SizedBox(width: 2),
                   ...utilityActions,
@@ -1964,91 +1925,106 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     final settings = dark
         ? _portraitControlGlassDark
         : _portraitControlGlassLight;
+    final inlineShape = LiquidRoundedSuperellipse(
+      borderRadius: compactInline ? 20 : 22,
+    );
     return GlassContainer(
       key: const ValueKey('video-glass-controls'),
       useOwnLayer: true,
       platformViewBackdrop: false,
-      shape: LiquidRoundedSuperellipse(borderRadius: compactInline ? 20 : 22),
+      shape: inlineShape,
       settings: settings,
-      padding: EdgeInsets.symmetric(
-        horizontal: compactInline ? 12 : 14,
-        vertical: compactInline ? 8 : 9,
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Row(
+      padding: EdgeInsets.zero,
+      child: PlayerInlineGlassRim(
+        shape: inlineShape,
+        dark: dark,
+        child: Padding(
+          padding: EdgeInsets.symmetric(
+            horizontal: compactInline ? 12 : 14,
+            vertical: compactInline ? 8 : 9,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
-              positionText,
-              const SizedBox(width: 10),
-              Expanded(child: progressBar),
-              const SizedBox(width: 10),
-              durationText,
+              Row(
+                children: [
+                  positionText,
+                  const SizedBox(width: 10),
+                  Expanded(child: progressBar),
+                  const SizedBox(width: 10),
+                  durationText,
+                ],
+              ),
+              Row(
+                children: [
+                  _iconAction(
+                    icon: chrome.paused
+                        ? CupertinoIcons.play_fill
+                        : CupertinoIcons.pause_fill,
+                    label: chrome.paused ? 'resumePlayback' : 'pausePlayback',
+                    onPressed: () =>
+                        store.controlPlayer(chrome.paused ? 'play' : 'pause'),
+                    color: color,
+                    glyphShadows: false,
+                    iconSize: compactInline ? 24 : 27,
+                    width: buttonSize,
+                    height: buttonSize,
+                  ),
+                  SizedBox(width: compact ? 2 : 4),
+                  _iconAction(
+                    icon: CupertinoIcons.gobackward_10,
+                    label: 'rewindTen',
+                    onPressed: seekable ? () => _seekRelative(-10) : null,
+                    color: color,
+                    glyphShadows: false,
+                    iconSize: compactInline ? 21 : 24,
+                    width: buttonSize,
+                    height: buttonSize,
+                  ),
+                  SizedBox(width: compact ? 2 : 4),
+                  _iconAction(
+                    icon: CupertinoIcons.goforward_10,
+                    label: 'forwardTen',
+                    onPressed: seekable ? () => _seekRelative(10) : null,
+                    color: color,
+                    glyphShadows: false,
+                    iconSize: compactInline ? 21 : 24,
+                    width: buttonSize,
+                    height: buttonSize,
+                    onLongPress: seekable && chrome.inOpWindow && _canSkipOp
+                        ? _skipOp
+                        : null,
+                  ),
+                  const Spacer(),
+                  if (chrome.castDevice == null)
+                    _iconAction(
+                      icon: chrome.muted
+                          ? CupertinoIcons.speaker_slash_fill
+                          : CupertinoIcons.speaker_2_fill,
+                      label: chrome.muted ? 'unmutePlayback' : 'mutePlayback',
+                      onPressed: () => store.controlPlayer('mute'),
+                      color: color,
+                      glyphShadows: false,
+                      iconSize: compactInline ? 20 : 23,
+                      width: buttonSize,
+                      height: buttonSize,
+                    ),
+                  SizedBox(width: compact ? 2 : 4),
+                  _iconAction(
+                    icon: CupertinoIcons.arrow_up_left_arrow_down_right,
+                    label: 'fullScreen',
+                    onPressed: () => store.setPlayerFullscreen(true),
+                    color: color,
+                    glyphShadows: false,
+                    iconSize: compactInline ? 20 : 22,
+                    width: buttonSize,
+                    height: buttonSize,
+                  ),
+                ],
+              ),
             ],
           ),
-          Row(
-            children: [
-              _iconAction(
-                icon: chrome.paused
-                    ? CupertinoIcons.play_fill
-                    : CupertinoIcons.pause_fill,
-                label: chrome.paused ? 'resumePlayback' : 'pausePlayback',
-                onPressed: () =>
-                    store.controlPlayer(chrome.paused ? 'play' : 'pause'),
-                color: color,
-                iconSize: compactInline ? 24 : 27,
-                width: buttonSize,
-                height: buttonSize,
-              ),
-              SizedBox(width: compact ? 2 : 4),
-              _iconAction(
-                icon: CupertinoIcons.gobackward_10,
-                label: 'rewindTen',
-                onPressed: seekable ? () => _seekRelative(-10) : null,
-                color: color,
-                iconSize: compactInline ? 21 : 24,
-                width: buttonSize,
-                height: buttonSize,
-              ),
-              SizedBox(width: compact ? 2 : 4),
-              _iconAction(
-                icon: CupertinoIcons.goforward_10,
-                label: 'forwardTen',
-                onPressed: seekable ? () => _seekRelative(10) : null,
-                color: color,
-                iconSize: compactInline ? 21 : 24,
-                width: buttonSize,
-                height: buttonSize,
-                onLongPress: seekable && chrome.inOpWindow && _canSkipOp
-                    ? _skipOp
-                    : null,
-              ),
-              const Spacer(),
-              if (chrome.castDevice == null)
-                _iconAction(
-                  icon: chrome.muted
-                      ? CupertinoIcons.speaker_slash_fill
-                      : CupertinoIcons.speaker_2_fill,
-                  label: chrome.muted ? 'unmutePlayback' : 'mutePlayback',
-                  onPressed: () => store.controlPlayer('mute'),
-                  color: color,
-                  iconSize: compactInline ? 20 : 23,
-                  width: buttonSize,
-                  height: buttonSize,
-                ),
-              SizedBox(width: compact ? 2 : 4),
-              _iconAction(
-                icon: CupertinoIcons.arrow_up_left_arrow_down_right,
-                label: 'fullScreen',
-                onPressed: () => store.setPlayerFullscreen(true),
-                color: color,
-                iconSize: compactInline ? 20 : 22,
-                width: buttonSize,
-                height: buttonSize,
-              ),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }
@@ -2063,6 +2039,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
     required double height,
     double iconSize = 20,
     Color color = Colors.white,
+    bool glyphShadows = true,
     VoidCallback? onLongPress,
   }) => Semantics(
     label: store.t(label),
@@ -2079,6 +2056,9 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
             icon,
             color: onPressed == null ? color.withValues(alpha: .25) : color,
             size: iconSize,
+            shadows: glyphShadows && onPressed != null
+                ? playerGlassGlyphShadows
+                : null,
           ),
     ),
   );
@@ -2195,6 +2175,7 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
               CupertinoIcons.ellipsis,
               color: Colors.white,
               size: capsuleIconSize,
+              shadows: playerGlassGlyphShadows,
             ),
           ),
         ),
@@ -2229,19 +2210,13 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                   onPointerDown: (_) => _revealControls(),
                   child: Row(
                     children: [
-                      GlassIconButton(
+                      PlayerGlassCircleButton(
                         key: const ValueKey('player-fullscreen-close'),
                         size: actionSize,
                         iconSize: actionIconSize,
-                        useOwnLayer: true,
-                        platformViewBackdrop: true,
-                        settings: _overlayActionGlass,
                         semanticLabel: store.t('exitFullScreen'),
                         onPressed: () => store.setPlayerFullscreen(false),
-                        icon: const Icon(
-                          CupertinoIcons.xmark,
-                          color: Colors.white,
-                        ),
+                        icon: CupertinoIcons.xmark,
                       ),
                       SizedBox(width: narrow ? 10 : 14),
                       Expanded(
@@ -2270,29 +2245,26 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                                 }
                                 return Padding(
                                   padding: const EdgeInsets.only(left: 8),
-                                  child: DecoratedBox(
+                                  child: PlayerLiquidGlass(
                                     key: const ValueKey('player-rate-badge'),
-                                    decoration: ShapeDecoration(
-                                      color: const Color(0x52ffffff),
-                                      shape: RoundedSuperellipseBorder(
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
+                                    tone: PlayerGlassTone.clear,
+                                    shape: const LiquidRoundedSuperellipse(
+                                      borderRadius: 11,
                                     ),
-                                    child: Padding(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 8,
-                                        vertical: 3,
-                                      ),
-                                      child: Text(
-                                        _rateLabel(chrome.rate),
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 12,
-                                          fontWeight: FontWeight.w600,
-                                          fontFeatures: [
-                                            FontFeature.tabularFigures(),
-                                          ],
-                                        ),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 9,
+                                      vertical: 3,
+                                    ),
+                                    child: Text(
+                                      _rateLabel(chrome.rate),
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 12,
+                                        fontWeight: FontWeight.w600,
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                        shadows: playerGlassGlyphShadows,
                                       ),
                                     ),
                                   ),
@@ -2336,25 +2308,19 @@ class _PlayerPageState extends State<PlayerPage> with WidgetsBindingObserver {
                     return const SizedBox.shrink();
                   }
                   return _fadeWithControls(
-                    child: GlassIconButton(
+                    child: PlayerGlassCircleButton(
                       key: ValueKey(
                         store.playerLocked ? 'player-unlock' : 'player-lock',
                       ),
                       size: actionSize,
                       iconSize: actionIconSize,
-                      useOwnLayer: true,
-                      platformViewBackdrop: true,
-                      settings: _overlayActionGlass,
                       semanticLabel: store.t(
                         store.playerLocked ? 'unlockPlayer' : 'lockPlayer',
                       ),
                       onPressed: () => _setLocked(!store.playerLocked),
-                      icon: Icon(
-                        store.playerLocked
-                            ? CupertinoIcons.lock_fill
-                            : CupertinoIcons.lock_open,
-                        color: Colors.white,
-                      ),
+                      icon: store.playerLocked
+                          ? CupertinoIcons.lock_fill
+                          : CupertinoIcons.lock_open,
                     ),
                   );
                 },

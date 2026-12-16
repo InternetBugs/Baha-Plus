@@ -41,11 +41,11 @@
 | 账号、诊断与弹幕面板 | 手机与窄分屏使用带拖拽指示条的 `GlassModalSheet`；平板（≥640×540）以居中圆角浮层卡片呈现；诊断页采用 iOS 26 分组设置卡片（`GlassSettingsGroup` + `GlassSettingsRow`）；视频上的弹幕发送浮层使用半透明 `GlassContainer` 承载内嵌输入区，避免玻璃叠玻璃；留言板底部输入框以 `GlassScaffold.bodyOverlays` 浮于列表上方并开启底部边缘淡出 |
 | 弹窗与确认提示 | 全应用所有提示、报错与二次确认弹窗统一使用 `GlassAlert`（`showGlassAlertDialog` / `showGlassMessageDialog` / `showGlassConfirmDialog`、`GlassUpdateAlert`）：同心超椭圆圆角、左对齐排版、胶囊操作按钮（支持 `isPrimary` 蓝胶囊与 `isDestructive` 红胶囊），跟随三档玻璃效果设置 |
 | 内容图片与超椭圆 | 统一复用 `BahaRadius`（`hero: 26`、`card: 22`、`tile: 18`、`thumb: 14`、`chip: 15`）与 `bahaCardDecoration`；封面、海报、视频画布与附件图使用 `ClipRSuperellipse`，不透明内容卡片使用 `RoundedSuperellipseBorder`；首页横向滑动轨道与 Hero 轮播贴屏幕边缘滑动不裁切 |
-| 播放控制与浮层 HUD | 竖屏在紧凑手机采用 12pt 窄边距圆角视频与同宽液态玻璃控制条（进度条两侧分列当前／总时长、下方 44pt 级播放／±10s／静音／全屏操作，遵循用户三档玻璃质量设置）；横屏全屏顶部关闭、左侧锁屏与右上共享胶囊采用 44pt 手机标准尺寸，中央主控采用 64/52pt（平板 68/54pt）圆形玻璃按钮，底部采用左右分体双翼胶囊（左翼当前时间、右翼总时长＋静音／选集，避开中间硬字幕区）夹紧贴底通透细轨进度条（上方保留隐形触控延展区，窄分屏自动回退为紧凑单胶囊），并支持标题集数／非 1× 倍速标识、全屏玻璃选集浮层与片尾下一集快捷胶囊；长按倍速提示、滑动快进预览、广告倒计时／跳过胶囊均使用 `GlassContainer`（`useOwnLayer: true`、`platformViewBackdrop: true`、`LiquidRoundedSuperellipse`）并适配全屏安全区；宽平板非全屏采用左播放、右选集／简介／留言双栏布局，全屏不强锁方向 |
+| 播放控制与浮层 HUD | 竖屏在紧凑手机采用 12pt 窄边距圆角视频与同宽通透液态玻璃控制条（进度条两侧分列当前／总时长、下方 44pt 级播放／±10s／静音／全屏操作，遵循用户三档玻璃质量设置并带高光玻璃边缘）；横屏全屏顶部关闭、左侧锁屏、中央 64/52pt（平板 68/54pt）圆形主控按钮与右上共享胶囊均采用 `player_glass.dart` 中的 `PlayerLiquidGlass` 和 `PlayerGlassCircleButton`，由 Flutter 绘制低模糊的透明底色、对角高光和图标投影，适配三档玻璃效果与高对比度辅助设置；底部采用左右分体双翼清透玻璃胶囊（左翼当前时间、右翼总时长＋静音／选集，避开中间硬字幕区）夹紧超薄通透玻璃进度条胶囊与半透明白玻璃缓冲轨（上方保留隐形触控延展区，窄分屏自动回退为紧凑单胶囊），并支持标题集数／玻璃倍速徽章、通透全屏选集浮层与片尾下一集高光玻璃胶囊；长按倍速提示、滑动快进预览、广告倒计时／跳过胶囊与投屏状态胶囊均复用 `PlayerLiquidGlass`（底层 `GlassContainer` 保持 `useOwnLayer: true`、`platformViewBackdrop: true`、`LiquidRoundedSuperellipse`）并适配全屏安全区；宽平板非全屏采用左播放、右选集／简介／留言双栏布局，全屏不强锁方向 |
 | 作品资料 | 详情页与播放页均使用无背景的标签、数值分栏，不添加独立卡片；宽屏详情页采用海报横幅与双栏排版 |
 | 评分与留言 | 使用不透明内容表面，并以柔和外部投影和较短的接触阴影加强层次；横向留言预览在平板限制单卡宽度并列展示，二级阅读页居中限宽 |
 
-常用共享组件及媒体玻璃设置位于 `app/lib/ui/chrome.dart`，通用液态玻璃弹窗位于 `app/lib/ui/glass_alert.dart`（更新弹窗位于 `app/lib/ui/update_dialog.dart`），设置分组与菜单位于 `app/lib/ui/glass_settings_menu.dart`，响应式断点、平板导航栏与浮层卡片位于 `app/lib/ui/layout.dart`；导航、搜索与面板见 `app/lib/ui/app_root.dart`，封面与详情见 `catalog_pages.dart`、`detail_page.dart`，播放控制见 `player_page.dart`、`native_http_player.dart`。修改共享样式时，应同时检查这些场景。
+常用共享组件及媒体玻璃设置位于 `app/lib/ui/chrome.dart`，通用液态玻璃弹窗位于 `app/lib/ui/glass_alert.dart`（更新弹窗位于 `app/lib/ui/update_dialog.dart`），设置分组与菜单位于 `app/lib/ui/glass_settings_menu.dart`，响应式断点、平板导航栏与浮层卡片位于 `app/lib/ui/layout.dart`；导航、搜索与面板见 `app/lib/ui/app_root.dart`，封面与详情见 `catalog_pages.dart`、`detail_page.dart`，播放器玻璃组件与控制见 `player_glass.dart`、`player_page.dart`、`native_http_player.dart`。修改共享样式时，应同时检查这些场景。
 
 ## 强制规范与禁止回退项
 
@@ -60,7 +60,7 @@
 | Material `RefreshIndicator` | `CustomScrollView` + `CupertinoSliverRefreshControl` + `BouncingScrollPhysics(parent: AlwaysScrollableScrollPhysics())` |
 | Material `LinearProgressIndicator` / `CircularProgressIndicator` | `GlassProgressIndicator.linear` / `CupertinoActivityIndicator` |
 | Material `Icons.*` | `CupertinoIcons.*`，或无法覆盖的 SF Symbols 形态复用 `chrome.dart` 的统一矢量图标（如 `PipIcon`） |
-| 视频画面上的实心 `CupertinoButton.filled`、纯半透明黑底 `Container` HUD（如倍速、快进、广告跳过） | `GlassContainer`（`useOwnLayer: true`、`platformViewBackdrop: true`、`LiquidRoundedSuperellipse`）搭配 `_fullscreenControlGlass` / `mediaGlass` |
+| 视频画面上的实心 `CupertinoButton.filled`、纯半透明黑底 `Container` HUD（如倍速、快进、广告跳过） | `PlayerLiquidGlass`／`GlassContainer`（`useOwnLayer: true`、`platformViewBackdrop: true`、`LiquidRoundedSuperellipse`）搭配 `PlayerGlassTone` 清透液态玻璃材质 |
 | `LiquidRoundedRectangle` 用于自定义玻璃按钮／容器 | `LiquidRoundedSuperellipse`（胶囊半径取 `height / 2`） |
 | 在业务玻璃组件中硬编码 `quality: GlassQuality.*` | 省略 `quality` 或读取 `GlassThemeData.of(context).qualityFor(context)`，尊重用户三档设置 |
 | 错误页／提示页使用裸文字 `CupertinoButton` 重试或登录 | 复用 `GlassActionPill` 胶囊行动按钮 |
@@ -68,7 +68,7 @@
 
 封面操作使用的 `mediaGlass` 为透明主体：`glassColor` 为 `0x35FFFFFF`、`backerColor` 为 `0x25FFFFFF`、厚度 12、模糊 5。视频内的控制条和浮动按钮根据需要增加深色背衬，不应直接假定相同参数在所有图片上都清晰。
 
-竖屏播放控制条复用 `mediaGlass` 的透明主体，使用标准渲染质量、厚度 16 和模糊 6。浅色模式采用低透明度的中性灰染色、不加白色背衬，配合柔和的边缘高光与外部投影呈现厚度；深色模式采用低透明度的白色染色和薄深色背衬，避免边缘发白。控制条位于页面背景上，不采样上方的视频画面。
+竖屏播放控制条采用 `playerInlineGlassSettings`（`GlassBodyMode.clear`、厚度 22、低模糊 3.5）搭配 `PlayerInlineGlassRim` 镜面高光边缘。浅色模式以极浅中性清透底色配柔和外部投影与白色顶缘高光呈现玻璃通透感；深色模式以低透明白色染色（无厚重不透明灰背衬）配对角镜面高光边缘呈现通透质感。控制条位于页面背景上，不采样上方的视频画面。
 
 ## 交互与背景采样
 

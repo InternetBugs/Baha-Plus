@@ -9,19 +9,24 @@ class BufferedPlaybackTrack extends StatelessWidget {
     required this.state,
     required this.color,
     required this.child,
+    this.trackColor,
+    this.bufferColor,
     super.key,
   });
 
   final PlaybackState state;
   final Color color;
   final Widget child;
+  final Color? trackColor;
+  final Color? bufferColor;
 
   @override
   Widget build(BuildContext context) => CustomPaint(
     painter: _BufferPainter(
       duration: state.duration,
       ranges: state.bufferRanges,
-      trackColor: color.withValues(alpha: .16),
+      trackColor: trackColor ?? color.withValues(alpha: .16),
+      bufferColor: bufferColor ?? const Color(0xff8e8e93),
       textDirection: Directionality.of(context),
     ),
     child: child,
@@ -33,15 +38,17 @@ class _BufferPainter extends CustomPainter {
     required this.duration,
     required this.ranges,
     required this.trackColor,
+    required this.bufferColor,
     required this.textDirection,
   });
 
   final double duration;
   final List<PlaybackBufferRange> ranges;
   final Color trackColor;
+  final Color bufferColor;
   final TextDirection textDirection;
 
-  static final _bufferPaint = Paint()..color = const Color(0xff8e8e93);
+  static final _bufferPaint = Paint();
   static final _trackPaint = Paint();
 
   @override
@@ -52,6 +59,7 @@ class _BufferPainter extends CustomPainter {
     _trackPaint.color = trackColor;
     canvas.drawRRect(rounded, _trackPaint);
     if (duration <= 0 || !duration.isFinite || ranges.isEmpty) return;
+    _bufferPaint.color = bufferColor;
     canvas.save();
     canvas.clipRRect(rounded);
     for (final range in ranges) {
@@ -76,5 +84,6 @@ class _BufferPainter extends CustomPainter {
       duration != oldDelegate.duration ||
       !listEquals(ranges, oldDelegate.ranges) ||
       trackColor != oldDelegate.trackColor ||
+      bufferColor != oldDelegate.bufferColor ||
       textDirection != oldDelegate.textDirection;
 }

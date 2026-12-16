@@ -249,6 +249,8 @@ class PlaybackProgressBar extends _TimelineControl {
     required this.seekable,
     required this.thumbRadius,
     required this.color,
+    this.trackColor,
+    this.bufferColor,
     required this.label,
     required super.scrub,
     required this.onBeginScrub,
@@ -261,6 +263,8 @@ class PlaybackProgressBar extends _TimelineControl {
   final bool seekable;
   final double thumbRadius;
   final Color color;
+  final Color? trackColor;
+  final Color? bufferColor;
   final String label;
   final ValueChanged<double> onBeginScrub;
   final ValueChanged<double> onUpdateScrub;
@@ -323,6 +327,8 @@ class _PlaybackProgressBarState extends _TimelineState<PlaybackProgressBar> {
               key: const ValueKey('player-buffered-track'),
               state: _state,
               color: widget.color,
+              trackColor: widget.trackColor,
+              bufferColor: widget.bufferColor,
               child: GlassSlider(
                 key: const ValueKey('player-progress-slider'),
                 value: position,
