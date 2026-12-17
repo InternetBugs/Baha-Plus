@@ -1391,12 +1391,14 @@ class EpisodeChipButton extends StatelessWidget {
     required this.label,
     required this.onTap,
     this.selected = false,
+    this.horizontalPadding = 4,
     super.key,
   });
 
   final String label;
   final VoidCallback? onTap;
   final bool selected;
+  final double horizontalPadding;
 
   @override
   Widget build(BuildContext context) {
@@ -1435,7 +1437,10 @@ class EpisodeChipButton extends StatelessWidget {
                   ? Duration.zero
                   : const Duration(milliseconds: 140),
               curve: Curves.easeOutCubic,
-              padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 4),
+              padding: EdgeInsets.symmetric(
+                vertical: 12,
+                horizontal: horizontalPadding,
+              ),
               decoration: ShapeDecoration(
                 color: fill,
                 shape: shape,

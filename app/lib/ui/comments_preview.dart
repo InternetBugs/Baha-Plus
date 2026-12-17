@@ -16,6 +16,7 @@ class CompactCommentsPreview extends StatefulWidget {
     this.rating,
     this.episodes = const [],
     this.episodeLabel = '',
+    this.vertical = false,
     super.key,
   });
   final AppStore store;
@@ -23,6 +24,7 @@ class CompactCommentsPreview extends StatefulWidget {
   final RatingSummary? rating;
   final List<Episode> episodes;
   final String episodeLabel;
+  final bool vertical;
 
   @override
   State<CompactCommentsPreview> createState() => _CompactCommentsPreviewState();
@@ -201,7 +203,13 @@ class _CompactCommentsPreviewState extends State<CompactCommentsPreview> {
           ),
           _openAll(),
         ] else if (comments.length == 1) ...[
-          _comment(context, comments.single),
+          _comment(context, comments.single, fixedHeight: !widget.vertical),
+          _openAll(),
+        ] else if (widget.vertical) ...[
+          for (var i = 0; i < comments.length; i++) ...[
+            if (i > 0) const SizedBox(height: 12),
+            _comment(context, comments[i], fixedHeight: false),
+          ],
           _openAll(),
         ] else ...[
           LayoutBuilder(
@@ -259,7 +267,11 @@ class _CompactCommentsPreviewState extends State<CompactCommentsPreview> {
     ),
   );
 
-  Widget _comment(BuildContext context, OfficialComment comment) {
+  Widget _comment(
+    BuildContext context,
+    OfficialComment comment, {
+    bool fixedHeight = true,
+  }) {
     final previewText = comment.folded
         ? widget.store.t('foldedComment')
         : comment.text.isNotEmpty
@@ -267,6 +279,31 @@ class _CompactCommentsPreviewState extends State<CompactCommentsPreview> {
         : comment.image != null
         ? widget.store.t('commentImageOnly')
         : '';
+    final body = Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Expanded(
+          child: Text(
+            previewText,
+            maxLines: fixedHeight ? collapsedCommentLines : 4,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: secondary(context),
+              height: _lineHeight,
+              fontSize: _textSize,
+            ),
+          ),
+        ),
+        if (!comment.folded && comment.image != null) ...[
+          const SizedBox(width: 8),
+          CommentAttachment(
+            store: widget.store,
+            url: comment.image!,
+            compact: true,
+          ),
+        ],
+      ],
+    );
     return Semantics(
       button: true,
       child: PressableSurface(
@@ -274,7 +311,7 @@ class _CompactCommentsPreviewState extends State<CompactCommentsPreview> {
         pressedScale: 0.985,
         onTap: _open,
         child: Container(
-          height: _cardHeight(context),
+          height: fixedHeight ? _cardHeight(context) : null,
           decoration: communityCardDecoration(context),
           padding: const EdgeInsets.all(16),
           child: Row(
@@ -284,6 +321,9 @@ class _CompactCommentsPreviewState extends State<CompactCommentsPreview> {
               const SizedBox(width: 10),
               Expanded(
                 child: Column(
+                  mainAxisSize: fixedHeight
+                      ? MainAxisSize.max
+                      : MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
@@ -314,33 +354,7 @@ class _CompactCommentsPreviewState extends State<CompactCommentsPreview> {
                       ],
                     ),
                     const SizedBox(height: 8),
-                    Expanded(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              previewText,
-                              maxLines: collapsedCommentLines,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: secondary(context),
-                                height: _lineHeight,
-                                fontSize: _textSize,
-                              ),
-                            ),
-                          ),
-                          if (!comment.folded && comment.image != null) ...[
-                            const SizedBox(width: 8),
-                            CommentAttachment(
-                              store: widget.store,
-                              url: comment.image!,
-                              compact: true,
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
+                    if (fixedHeight) Expanded(child: body) else body,
                   ],
                 ),
               ),

@@ -30,7 +30,7 @@
 
 | 场景 | 规范实现 |
 | --- | --- |
-| 页面容器与标题 | `GlassScaffold`（默认 `extendBody: true` 以在顶栏与底栏下方产生真实折射与滚动边缘淡出）、`GlassAppBar`；主目录页及通知／留言板二级列表使用随滚动折叠的 `GlassLargeTitle`。推入式子页（新番时间线、合集、通知中心、诊断日志）左侧统一使用 `chevron_back` 返回；模态浮层与详情／简介／留言板／竖屏播放页关闭按钮 `xmark` 统一置于右上角 `actions`，宽屏顶栏与居中内容列对齐 |
+| 页面容器与标题 | `GlassScaffold`（默认 `extendBody: true` 以在顶栏与底栏下方产生真实折射与滚动边缘淡出）、`GlassAppBar`；主目录页及通知／留言板二级列表使用随滚动折叠的 `GlassLargeTitle`。推入式子页（新番时间线、合集、通知中心、诊断日志）左侧统一使用 `chevron_back` 返回；模态浮层与详情／简介／留言板关闭按钮 `xmark` 统一置于右上角 `actions`，宽屏顶栏与居中内容列对齐；竖屏播放页取消独立导航栏，状态栏与全宽纯黑视频舞台无缝衔接（视频内左上角提供圆形玻璃关闭钮，暂停并向下滚离视频后顶部安全区浮现退出按钮） |
 | 底部与侧边导航 | 手机与窄分屏使用 `GlassTabBar.searchable`（4 个浏览标签 + 独立搜索变形球）浮于内容上方，并开启底部边缘淡出；平板竖屏／中等分屏（600–899pt）居中限宽展示；宽平板（≥900pt 且高度 ≥560pt）切换为带平滑滑动超椭圆指示胶囊的左侧浮动液态玻璃导航栏 `GlassNavigationRail` |
 | 搜索 | 移动端与中等分屏全局搜索直接由 `GlassTabBar.searchable` 变形承载，绑定 `store.query`；片库内局部筛选使用独立 `store.libraryQuery` 与 `GlassSearchBar`（高度 48，实色表面，宽屏限宽并与大标题左对齐），无本地匹配时提供一键跳转全站搜索入口 |
 | 圆形与分组操作 | 单按钮使用 `GlassIconButton`（头像入口尺寸 44）；同侧多个顶栏动作使用 `GlassButtonGroup.icons` 合并胶囊（如通知页全部已读／刷新、内置浏览器返回／刷新）；未读数与校验状态角标使用 `GlassBadge` / `GlassBadge.dot` |
@@ -41,7 +41,7 @@
 | 账号、诊断与弹幕面板 | 手机与窄分屏使用带拖拽指示条的 `GlassModalSheet`；平板（≥640×540）以居中圆角浮层卡片呈现；诊断页采用 iOS 26 分组设置卡片（`GlassSettingsGroup` + `GlassSettingsRow`）；视频上的弹幕发送浮层使用半透明 `GlassContainer` 承载内嵌输入区，避免玻璃叠玻璃；留言板底部输入框以 `GlassScaffold.bodyOverlays` 浮于列表上方并开启底部边缘淡出 |
 | 弹窗与确认提示 | 全应用所有提示、报错与二次确认弹窗统一使用 `GlassAlert`（`showGlassAlertDialog` / `showGlassMessageDialog` / `showGlassConfirmDialog`、`GlassUpdateAlert`）：同心超椭圆圆角、左对齐排版、胶囊操作按钮（支持 `isPrimary` 蓝胶囊与 `isDestructive` 红胶囊），跟随三档玻璃效果设置 |
 | 内容图片与超椭圆 | 统一复用 `BahaRadius`（`hero: 26`、`card: 22`、`tile: 18`、`thumb: 14`、`chip: 15`）与 `bahaCardDecoration`；封面、海报、视频画布与附件图使用 `ClipRSuperellipse`，不透明内容卡片使用 `RoundedSuperellipseBorder`；首页横向滑动轨道与 Hero 轮播贴屏幕边缘滑动不裁切 |
-| 播放控制与浮层 HUD | 竖屏在紧凑手机采用 12pt 窄边距圆角视频与同宽通透液态玻璃控制条（进度条两侧分列当前／总时长、下方 44pt 级播放／±10s／静音／全屏操作，遵循用户三档玻璃质量设置并带高光玻璃边缘）；横屏全屏顶部关闭、左侧锁屏、中央 64/52pt（平板 68/54pt）圆形主控按钮与右上共享胶囊均采用 `player_glass.dart` 中的 `PlayerLiquidGlass` 和 `PlayerGlassCircleButton`，由 Flutter 绘制低模糊的透明底色、对角高光和图标投影，适配三档玻璃效果与高对比度辅助设置；底部采用左右分体双翼清透玻璃胶囊（左翼当前时间、右翼总时长＋静音／选集，避开中间硬字幕区）夹紧超薄通透玻璃进度条胶囊与半透明白玻璃缓冲轨（上方保留隐形触控延展区，窄分屏自动回退为紧凑单胶囊），并支持标题集数／玻璃倍速徽章、通透全屏选集浮层与片尾下一集高光玻璃胶囊；长按倍速提示、滑动快进预览、广告倒计时／跳过胶囊与投屏状态胶囊均复用 `PlayerLiquidGlass`（底层 `GlassContainer` 保持 `useOwnLayer: true`、`platformViewBackdrop: true`、`LiquidRoundedSuperellipse`）并适配全屏安全区；宽平板非全屏采用左播放、右选集／简介／留言双栏布局，全屏不强锁方向 |
+| 播放控制与浮层 HUD | 竖屏采用全宽纯黑影院舞台（播放中条件吸顶、暂停可随页滚走），画面内控件与横屏全屏共用一套克制柔光 Liquid Glass 浮层（`player_glass.dart` 的 `PlayerLiquidGlass` / `PlayerGlassCircleButton`，遵循三档玻璃质量与高对比度设置，轻点显隐、正片播放 3 秒自动隐藏）：竖屏画面仅保留左上关闭、右上单个圆形 `…` 设置、中央紧凑三连钮及底部全宽无外框细进度条＋时间与静音／全屏胶囊，收藏／弹幕开关／发弹幕／画中画／投屏收口到标题下方一行可横滑的轻量胶囊操作栏，下方以 `BahaSegmentedControl` 分为「详情」（单行横滑选集条＋「全部」`GlassModalSheet` 网格＋简介＋资料）与「评论」（评分卡＋纵向留言卡片列表）；横屏全屏采用顶标题（左上关闭＋剧名集数／倍速角标、右上精简工具胶囊：投屏／画中画／`…`）、左缘锁屏、中央克制比例三连钮（56/44pt，平板 62/48pt）及底部一体化无外框全宽细进度条（带缓冲轨、拖动加粗与上方隐形触控延展区）＋左下时间／右下精简观影胶囊（静音／弹幕／发弹幕／选集），全屏选集采用右侧滑出通透液态玻璃抽屉；长按倍速提示、滑动快进预览、片尾下一集、广告倒计时／跳过胶囊与投屏状态胶囊均复用 `PlayerLiquidGlass`（底层 `GlassContainer` 保持 `useOwnLayer: true`、`platformViewBackdrop: true`、`LiquidRoundedSuperellipse`）并适配安全区；宽平板非全屏采用左圆角影院舞台＋快捷操作栏、右「详情／评论」双栏布局，全屏不强锁方向 |
 | 作品资料 | 详情页与播放页均使用无背景的标签、数值分栏，不添加独立卡片；宽屏详情页采用海报横幅与双栏排版 |
 | 评分与留言 | 使用不透明内容表面，并以柔和外部投影和较短的接触阴影加强层次；横向留言预览在平板限制单卡宽度并列展示，二级阅读页居中限宽 |
 
@@ -66,9 +66,7 @@
 | 错误页／提示页使用裸文字 `CupertinoButton` 重试或登录 | 复用 `GlassActionPill` 胶囊行动按钮 |
 | 强调色直接使用 Material `Colors.blue` / `Colors.orange` 等色板 | 使用 `brandBlue` 或 `CupertinoColors.system*` |
 
-封面操作使用的 `mediaGlass` 为透明主体：`glassColor` 为 `0x35FFFFFF`、`backerColor` 为 `0x25FFFFFF`、厚度 12、模糊 5。视频内的控制条和浮动按钮根据需要增加深色背衬，不应直接假定相同参数在所有图片上都清晰。
-
-竖屏播放控制条采用 `playerInlineGlassSettings`（`GlassBodyMode.clear`、厚度 22、低模糊 3.5）搭配 `PlayerInlineGlassRim` 镜面高光边缘。浅色模式以极浅中性清透底色配柔和外部投影与白色顶缘高光呈现玻璃通透感；深色模式以低透明白色染色（无厚重不透明灰背衬）配对角镜面高光边缘呈现通透质感。控制条位于页面背景上，不采样上方的视频画面。
+封面操作使用的 `mediaGlass` 为透明主体：`glassColor` 为 `0x35FFFFFF`、`backerColor` 为 `0x25FFFFFF`、厚度 12、模糊 5。视频内的控制条与浮动按钮统一使用 `PlayerLiquidGlass` 克制柔光参数配合柔和上下渐变暗角背衬，在亮暗番剧画面上都能保持清晰可读而不抢戏。
 
 ## 交互与背景采样
 
@@ -76,7 +74,7 @@
 - 目录页横向切换使用 280 毫秒的位移与淡入；重复点按当前标签可回到顶部。系统要求减少动画时直接切换或跳转。
 - 页面内容为底部浮动导航与系统安全区域预留空间；交互控件应保留清晰的点击范围和无障碍语义。
 - 原生目录、搜索与有影片 ID 的详情不创建 WebView。官方操作期间需要隐藏网页时以 `Offstage` 保留当前会话，不提交平台视图到画面合成；操作及清理结束后卸载 WebView。登录时显示官方页面，详见[原生资料与视图生命周期](native-metadata.md)。
-- 播放页在圆角视频区域内显示官方播放表面，Flutter 提供导航、播放控制、选集与作品资料。竖屏控制条固定在视频下方、标题上方；横屏控制条叠放在视频内，正片播放时自动隐藏，触碰视频重新显示。广告和年龄验证等官方界面继续保留。玻璃效果由 Flutter 组件渲染，不能视为调用了 iOS 系统原生的 Liquid Glass 材质。
+- 播放页在顶部影院舞台中显示原生播放表面，Flutter 提供画内浮层播控、快捷操作栏、选集与作品伴随信息。竖屏、平板分栏与横屏全屏均将播放控制叠放在视频内，正片播放时自动隐藏，轻点视频显隐。广告和年龄验证等官方界面继续保留。玻璃效果由 Flutter 组件渲染，不能视为调用了 iOS 系统原生的 Liquid Glass 材质。
 
 ## 验收清单
 

@@ -471,17 +471,13 @@ void main() {
         );
       }
 
-      // Modal pages put xmark close in top-right actions (leading is null).
+      // Modal pages with GlassAppBar put xmark close in top-right actions (leading is null).
       store.playingAnime = store.catalog.items.first;
       store.playingVideoId = '101';
       for (final page in [
         DetailPage(store: store, anime: store.catalog.items.first),
         SynopsisPage(store: store, title: 'Title', description: 'Body'),
         CommentsPage(store: store, videoId: '101', title: 'Title'),
-        PlayerPage(
-          store: store,
-          video: const ColoredBox(color: Colors.black),
-        ),
         AccountPage(store: store, onCheckUpdates: () {}),
       ]) {
         final bar = await inspectAppBar(page);
@@ -495,6 +491,24 @@ void main() {
           findsOneWidget,
         );
       }
+
+      // Portrait PlayerPage omits GlassAppBar for a full-bleed cinema stage with
+      // an inline top-left glass close button inside the video.
+      await tester.pumpWidget(
+        LiquidGlassWidgets.wrap(
+          brightnessResolver: Theme.maybeBrightnessOf,
+          theme: GlassThemeData.simple(quality: GlassQuality.standard),
+          child: MaterialApp(
+            home: PlayerPage(
+              store: store,
+              video: const ColoredBox(color: Colors.black),
+            ),
+          ),
+        ),
+      );
+      await frames(tester);
+      expect(find.byType(GlassAppBar), findsNothing);
+      expect(find.byKey(const ValueKey('player-inline-close')), findsOneWidget);
 
       // CommentsPage floats CommunityComposer in GlassScaffold.bodyOverlays with bottom edge fade.
       await inspectAppBar(
@@ -625,7 +639,7 @@ void main() {
       expect(epBtn, findsOneWidget);
       expect(
         find.descendant(
-          of: find.byKey(const ValueKey('player-bottom-right-wing')),
+          of: find.byKey(const ValueKey('player-bottom-actions-capsule')),
           matching: epBtn,
         ),
         findsOneWidget,
@@ -641,23 +655,23 @@ void main() {
 
       await tester.tap(epBtn);
       await frames(tester);
-      expect(
-        find.byKey(const ValueKey('player-fullscreen-episodes-dialog')),
-        findsOneWidget,
+      final drawer = find.byKey(
+        const ValueKey('player-fullscreen-episodes-dialog'),
       );
+      expect(drawer, findsOneWidget);
+      final drawerRect = tester.getRect(drawer);
+      expect(drawerRect.left, greaterThan(size.width * .4));
+      expect(drawerRect.right, greaterThan(size.width * .8));
       expect(find.byKey(const ValueKey('fullscreen-ep-102')), findsOneWidget);
-      // Close dialog cleanly.
+      // Close drawer cleanly.
       await tester.tap(
         find.descendant(
-          of: find.byKey(const ValueKey('player-fullscreen-episodes-dialog')),
+          of: drawer,
           matching: find.bySemanticsLabel(store.t('close')),
         ),
       );
       await frames(tester);
-      expect(
-        find.byKey(const ValueKey('player-fullscreen-episodes-dialog')),
-        findsNothing,
-      );
+      expect(drawer, findsNothing);
 
       // When episode ends, show prominent next-episode glass pill.
       store.playback.value = const PlaybackState(
@@ -686,7 +700,7 @@ void main() {
   );
 
   testWidgets(
-    'portrait player uses wider mobile media insets, 40pt top capsule, and separated time bar without overflow',
+    'portrait player uses full-bleed cinema stage, minimal overlay controls, quick action strip, and 2-tab companion view',
     (tester) async {
       final (store, _) = await createApp(
         tester,
@@ -702,6 +716,7 @@ void main() {
           phase: PlaybackPhase.content,
           surfaceReady: true,
           paused: true,
+          buffering: false,
           duration: 1440,
           position: 125,
           hasDanmaku: true,
@@ -737,21 +752,68 @@ void main() {
       final controlsRect = tester.getRect(
         find.byKey(const ValueKey('video-glass-controls')),
       );
-      final topCapsuleRect = tester.getRect(
-        find.byKey(const ValueKey('player-portrait-actions-capsule')),
+      final closeBtn = find.byKey(const ValueKey('player-inline-close'));
+      final settingsBtn = find.byKey(
+        const ValueKey('player-portrait-settings-button'),
       );
+      final quickActions = find.byKey(const ValueKey('player-quick-actions'));
       final titleRect = tester.getRect(find.text(anime.title));
 
-      expect(videoRect.left, closeTo(12, .5));
-      expect(controlsRect.left, closeTo(12, .5));
-      expect(controlsRect.width, closeTo(videoRect.width, .5));
-      expect(titleRect.left, greaterThan(videoRect.left));
-      expect(topCapsuleRect.height, closeTo(40, 1));
+      // Edge-to-edge full-bleed top cinema stage with controls inside the video.
+      expect(videoRect.left, closeTo(0, .5));
+      expect(videoRect.width, closeTo(390, .5));
+      expect(videoRect.top, closeTo(44, .5));
+      expect(videoRect.contains(controlsRect.topLeft), isTrue);
+      expect(videoRect.contains(controlsRect.bottomRight), isTrue);
+      expect(tester.getSize(closeBtn), const Size(36, 36));
+      expect(tester.getSize(settingsBtn), const Size(36, 36));
       expect(find.text('02:05'), findsOneWidget);
       expect(find.text('24:00'), findsOneWidget);
+
+      // Quick action strip and companion tabs sit cleanly below the title.
+      expect(titleRect.top, greaterThan(videoRect.bottom));
       expect(
-        tester.getSize(find.bySemanticsLabel(store.t('resumePlayback'))).height,
-        greaterThanOrEqualTo(44),
+        tester.getTopLeft(quickActions).dy,
+        greaterThan(titleRect.bottom),
+      );
+      expect(
+        find.byKey(const ValueKey('player-companion-tabs')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('player-episode-strip')),
+        findsOneWidget,
+      );
+
+      // Opening "All episodes" launches the adaptive glass sheet.
+      await tester.tap(find.byKey(const ValueKey('player-all-episodes')));
+      await frames(tester);
+      expect(
+        find.byKey(const ValueKey('player-portrait-episodes-sheet')),
+        findsOneWidget,
+      );
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('player-portrait-episodes-sheet')),
+          matching: find.bySemanticsLabel(store.t('close')),
+        ),
+      );
+      await frames(tester);
+      expect(
+        find.byKey(const ValueKey('player-portrait-episodes-sheet')),
+        findsNothing,
+      );
+
+      // Switching to the Comments tab shows the rating card and vertical comments.
+      await tester.tap(find.text(store.t('playerTabComments')));
+      await frames(tester);
+      expect(
+        find.byKey(const ValueKey('player-comments-tab')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('compact-comments-preview')),
+        findsOneWidget,
       );
       expect(tester.takeException(), isNull);
     },

@@ -251,6 +251,9 @@ class PlaybackProgressBar extends _TimelineControl {
     required this.color,
     this.trackColor,
     this.bufferColor,
+    this.trackHeight = 3.5,
+    this.scrubTrackHeight = 5.0,
+    this.height,
     required this.label,
     required super.scrub,
     required this.onBeginScrub,
@@ -265,6 +268,9 @@ class PlaybackProgressBar extends _TimelineControl {
   final Color color;
   final Color? trackColor;
   final Color? bufferColor;
+  final double trackHeight;
+  final double scrubTrackHeight;
+  final double? height;
   final String label;
   final ValueChanged<double> onBeginScrub;
   final ValueChanged<double> onUpdateScrub;
@@ -312,13 +318,15 @@ class _PlaybackProgressBarState extends _TimelineState<PlaybackProgressBar> {
   @override
   Widget build(BuildContext context) {
     final duration = _state.duration;
+    final scrubbing = widget.scrub.value != null;
     final position = (widget.scrub.value ?? _state.position).clamp(
       0.0,
       duration,
     );
+    final trackHeight = scrubbing ? widget.scrubTrackHeight : widget.trackHeight;
     return RepaintBoundary(
       child: SizedBox(
-        height: widget.thumbRadius * 2 + 16,
+        height: widget.height ?? (widget.thumbRadius * 2 + 14),
         child: Semantics(
           label: widget.label,
           child: Listener(
@@ -329,12 +337,13 @@ class _PlaybackProgressBarState extends _TimelineState<PlaybackProgressBar> {
               color: widget.color,
               trackColor: widget.trackColor,
               bufferColor: widget.bufferColor,
+              trackHeight: trackHeight,
               child: GlassSlider(
                 key: const ValueKey('player-progress-slider'),
                 value: position,
                 max: duration > 0 ? duration : 1,
                 thumbRadius: widget.thumbRadius,
-                trackHeight: 4,
+                trackHeight: trackHeight,
                 activeColor: widget.color,
                 inactiveColor: Colors.transparent,
                 onChangeStart: widget.seekable ? widget.onBeginScrub : null,

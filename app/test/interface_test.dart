@@ -1041,7 +1041,7 @@ void main() {
       );
       await state('content');
       await frames(tester);
-      expect(find.text(store.t('nowPlaying')), findsOneWidget);
+      expect(find.byKey(const ValueKey('player-inline-close')), findsOneWidget);
       expect(find.text(store.t('episodes')), findsOneWidget);
       expect(find.text('Test Anime'), findsOneWidget);
       final video = tester.getRect(
@@ -1051,12 +1051,10 @@ void main() {
       final danmakuButton = tester.getRect(
         find.byKey(const ValueKey('player-danmaku-button')),
       );
-      expect(video.contains(danmakuButton.center), isTrue);
+      expect(danmakuButton.top, greaterThan(video.bottom));
       expect(
-        video.contains(
-          tester.getCenter(find.byKey(const ValueKey('player-danmaku-send'))),
-        ),
-        isTrue,
+        tester.getTopLeft(find.byKey(const ValueKey('player-danmaku-send'))).dy,
+        greaterThan(video.bottom),
       );
       await tester.tap(find.byKey(const ValueKey('player-danmaku-send')));
       await frames(tester);
@@ -1082,17 +1080,20 @@ void main() {
       await frames(tester);
       expect(store.danmakuSettings.enabled, isTrue);
       expect(find.byKey(const ValueKey('player-danmaku-send')), findsOneWidget);
-      expect(find.text(store.t('danmaku')), findsNothing);
+      expect(find.byKey(const ValueKey('synopsis-section')), findsOneWidget);
+      await tester.tap(find.text(store.t('playerTabComments')));
+      await frames(tester);
       expect(
-        tester.getTopLeft(find.byKey(const ValueKey('synopsis-section'))).dy,
-        lessThan(
-          tester
-              .getTopLeft(
-                find.byKey(const ValueKey('compact-comments-preview')),
-              )
-              .dy,
-        ),
+        find.byKey(const ValueKey('compact-comments-preview')),
+        findsOneWidget,
       );
+      await tester.tap(find.text(store.t('playerTabDetails')));
+      await frames(tester);
+      expect(find.byKey(const ValueKey('synopsis-section')), findsOneWidget);
+      if (find.bySemanticsLabel(store.t('pausePlayback')).hitTestable().evaluate().isEmpty) {
+        await tester.tapAt(Offset(video.left + video.width * .22, video.center.dy));
+        await frames(tester);
+      }
       await tester.tap(find.bySemanticsLabel(store.t('pausePlayback')));
       expect(portal.scripts.last, contains('"pause"'));
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
@@ -1117,11 +1118,8 @@ void main() {
       final controlBar = tester.getRect(
         find.byKey(const ValueKey('video-glass-controls')),
       );
-      expect(controlBar.top, greaterThanOrEqualTo(video.bottom));
-      expect(
-        controlBar.bottom,
-        lessThan(tester.getTopLeft(find.text('Test Anime')).dy),
-      );
+      expect(video.contains(controlBar.topLeft), isTrue);
+      expect(video.contains(controlBar.bottomRight), isTrue);
       await state('error');
       await frames(tester);
       expect(find.byKey(const ValueKey('video-glass-controls')), findsNothing);
@@ -1151,11 +1149,10 @@ void main() {
       expect(fullVideo.contains(centerControls.bottomRight), isTrue);
       expect(fullVideo.contains(topActionsCapsule.topLeft), isTrue);
       expect(fullVideo.contains(topActionsCapsule.bottomRight), isTrue);
-      expect(fullControlBar.height, lessThan(controlBar.height));
-      expect(fullControlBar.height, lessThanOrEqualTo(52));
+      expect(fullControlBar.height, lessThanOrEqualTo(68));
       expect(
         tester.getSize(find.bySemanticsLabel(store.t('pausePlayback'))).height,
-        greaterThanOrEqualTo(52),
+        greaterThanOrEqualTo(48),
       );
       expect(
         fullVideo.contains(
@@ -1268,15 +1265,8 @@ void main() {
     expect(find.byKey(const ValueKey('player-danmaku-button')), findsNothing);
     expect(find.byKey(const ValueKey('player-mute-button')), findsNothing);
     expect(
-      tester
-          .widget<Row>(
-            find.descendant(
-              of: find.byKey(const ValueKey('player-bottom-right-wing')),
-              matching: find.byType(Row),
-            ),
-          )
-          .children,
-      hasLength(1),
+      find.byKey(const ValueKey('player-bottom-actions-capsule')),
+      findsNothing,
     );
     await tester.tap(button);
     await frames(tester);
@@ -1601,7 +1591,7 @@ void main() {
   );
 
   testWidgets(
-    'portrait controls stay visible while fullscreen controls can be dismissed',
+    'portrait and fullscreen overlay controls toggle on tap and auto-hide during playback',
     (tester) async {
       final store = await launch(tester);
       final portal = FakePortal()
@@ -1661,7 +1651,10 @@ void main() {
       final surface = find.byKey(const ValueKey('test-video-surface'));
       expect(rewind.hitTestable(), findsOneWidget);
       var video = tester.getRect(surface);
-      final background = video.topLeft + const Offset(20, 40);
+      final background = Offset(
+        video.left + video.width * .22,
+        video.center.dy,
+      );
 
       tester.view.physicalSize = const Size(320, 850);
       await frames(tester);
@@ -1670,32 +1663,36 @@ void main() {
       tester.view.physicalSize = const Size(400, 850);
       await frames(tester);
 
+      // Single-tapping portrait video toggles overlay controls cleanly.
+      await tester.tapAt(background);
+      await frames(tester);
+      expect(rewind.hitTestable(), findsNothing);
+      expect(controls.hitTestable(), findsNothing);
       await tester.tapAt(background);
       await frames(tester);
       expect(rewind.hitTestable(), findsOneWidget);
-      await tester.tapAt(background);
-      await frames(tester);
-      expect(rewind.hitTestable(), findsOneWidget);
+      expect(controls.hitTestable(), findsOneWidget);
       expect(officialTaps, 0);
 
       await tester.tap(find.bySemanticsLabel(store.t('rewindTen')));
       await frames(tester);
       expect(portal.scripts.last, contains('"seek"'));
       expect(rewind.hitTestable(), findsOneWidget);
-      await tester.tapAt(Offset(5, video.bottom + 10));
-      await frames(tester);
-      expect(rewind.hitTestable(), findsOneWidget);
 
+      // Playing in portrait auto-hides overlay controls after 3s; tap reveals again.
       playback(paused: false);
       await frames(tester);
       expect(rewind.hitTestable(), findsOneWidget);
       await tester.pump(const Duration(seconds: 3));
       await frames(tester);
-      expect(rewind.hitTestable(), findsOneWidget);
+      expect(rewind.hitTestable(), findsNothing);
+      expect(controls.hitTestable(), findsNothing);
       await tester.tapAt(background);
       await frames(tester);
       expect(rewind.hitTestable(), findsOneWidget);
+      expect(controls.hitTestable(), findsOneWidget);
 
+      // Age consent phase passes taps directly through to the official surface.
       playback(phase: PlaybackPhase.age);
       await frames(tester);
       await tester.tapAt(background);

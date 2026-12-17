@@ -706,11 +706,9 @@ void main() {
       final surfaceFinder = find.byType(NativeVideoSurface);
 
       final synopsisBefore = tester.widget(synopsisFinder);
-      final commentsBefore = tester.widget(commentsFinder);
       final surfaceBefore = tester.widget(surfaceFinder);
 
-      // Unrelated store updates (fullscreen/lock/danmaku) keep companion details identical,
-      // and lock/detail updates keep NativeVideoSurface identical.
+      // Unrelated store updates keep companion details and NativeVideoSurface identical.
       store.favorites = [
         const Anime(id: '99', title: 'Other', cover: ''),
       ];
@@ -718,11 +716,10 @@ void main() {
       await tester.runAsync(() => store.setSkipOpLongPress(false));
       await tester.pump();
       expect(identical(tester.widget(synopsisFinder), synopsisBefore), isTrue);
-      expect(identical(tester.widget(commentsFinder), commentsBefore), isTrue);
       expect(identical(tester.widget(surfaceFinder), surfaceBefore), isTrue);
 
       // Drag the progress slider across 15 steps: after gesture start,
-      // GlassContainer and companion widgets must not rebuild on move updates.
+      // controls and companion widgets must not rebuild on move updates.
       final sliderRect = tester.getRect(sliderFinder);
       final drag = await tester.startGesture(
         sliderRect.centerLeft + const Offset(20, 0),
@@ -744,6 +741,15 @@ void main() {
       }
       await drag.up();
       await tester.pump();
+
+      // Switch to the Comments tab and verify unrelated updates do not rebuild it.
+      await tester.tap(find.text(store.t('playerTabComments')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      final commentsBefore = tester.widget(commentsFinder);
+      await tester.runAsync(() => store.setSkipOpLongPress(true));
+      await tester.pump();
+      expect(identical(tester.widget(commentsFinder), commentsBefore), isTrue);
 
       // Mount DanmakuPanel (composer) and push 10 playback position ticks:
       // GlassScaffold inside DanmakuPanel must not rebuild on routine ticks.
@@ -769,6 +775,7 @@ void main() {
       await tester.pump();
       expect(identical(tester.widget(composerFinder), composerBefore), isTrue);
 
+      await tester.runAsync(store.closeBrowser);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

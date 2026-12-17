@@ -1319,6 +1319,8 @@ void main() {
         ),
         brightness: brightness,
       );
+      await tester.tap(find.text(store.t('playerTabComments')));
+      await frames(tester);
       await Scrollable.ensureVisible(
         tester.element(find.byType(RatingSummaryCard)),
         alignment: .22,

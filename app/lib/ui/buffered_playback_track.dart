@@ -11,6 +11,7 @@ class BufferedPlaybackTrack extends StatelessWidget {
     required this.child,
     this.trackColor,
     this.bufferColor,
+    this.trackHeight = 4,
     super.key,
   });
 
@@ -19,6 +20,7 @@ class BufferedPlaybackTrack extends StatelessWidget {
   final Widget child;
   final Color? trackColor;
   final Color? bufferColor;
+  final double trackHeight;
 
   @override
   Widget build(BuildContext context) => CustomPaint(
@@ -27,6 +29,7 @@ class BufferedPlaybackTrack extends StatelessWidget {
       ranges: state.bufferRanges,
       trackColor: trackColor ?? color.withValues(alpha: .16),
       bufferColor: bufferColor ?? const Color(0xff8e8e93),
+      trackHeight: trackHeight,
       textDirection: Directionality.of(context),
     ),
     child: child,
@@ -39,6 +42,7 @@ class _BufferPainter extends CustomPainter {
     required this.ranges,
     required this.trackColor,
     required this.bufferColor,
+    required this.trackHeight,
     required this.textDirection,
   });
 
@@ -46,6 +50,7 @@ class _BufferPainter extends CustomPainter {
   final List<PlaybackBufferRange> ranges;
   final Color trackColor;
   final Color bufferColor;
+  final double trackHeight;
   final TextDirection textDirection;
 
   static final _bufferPaint = Paint();
@@ -54,8 +59,16 @@ class _BufferPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     // GlassSlider paints its track across the full width, at the vertical center.
-    final track = Rect.fromLTWH(0, (size.height - 4) / 2, size.width, 4);
-    final rounded = RRect.fromRectAndRadius(track, const Radius.circular(2));
+    final track = Rect.fromLTWH(
+      0,
+      (size.height - trackHeight) / 2,
+      size.width,
+      trackHeight,
+    );
+    final rounded = RRect.fromRectAndRadius(
+      track,
+      Radius.circular(trackHeight / 2),
+    );
     _trackPaint.color = trackColor;
     canvas.drawRRect(rounded, _trackPaint);
     if (duration <= 0 || !duration.isFinite || ranges.isEmpty) return;
@@ -85,5 +98,6 @@ class _BufferPainter extends CustomPainter {
       !listEquals(ranges, oldDelegate.ranges) ||
       trackColor != oldDelegate.trackColor ||
       bufferColor != oldDelegate.bufferColor ||
+      trackHeight != oldDelegate.trackHeight ||
       textDirection != oldDelegate.textDirection;
 }

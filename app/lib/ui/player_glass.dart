@@ -7,7 +7,7 @@ import 'chrome.dart';
 /// Subtle contact shadow for white icons and digits over clear Liquid Glass so
 /// controls remain legible even when bright video frames pass behind them.
 const playerGlassGlyphShadows = [
-  Shadow(color: Color(0x75000000), blurRadius: 8, offset: Offset(0, 1)),
+  Shadow(color: Color(0x66000000), blurRadius: 6, offset: Offset(0, 1)),
 ];
 
 /// Optical presets calibrated after Apple's iOS 26 clear Liquid Glass media
@@ -71,94 +71,94 @@ class _PlayerGlassSpec {
 
   static _PlayerGlassSpec of(PlayerGlassTone tone) => switch (tone) {
     PlayerGlassTone.clear => const _PlayerGlassSpec(
-      blur: 2.2,
-      tintColor: Color(0x2E0B0F16),
-      highContrastTintColor: Color(0x660B0F16),
-      surfaceSheenPeak: 0.17,
-      surfaceSheenCounter: 0.11,
-      fresnelEdgePeak: 0.22,
-      rimHairlineAlpha: 0.15,
-      rimPrimaryAlpha: 0.64,
-      rimCounterAlpha: 0.44,
-      rimTopEdgeAlpha: 0.22,
-      rimBottomEdgeAlpha: 0.14,
-      rimStrokeWidth: 1.15,
-      innerBevelAlpha: 0.22,
-      innerBevelWidth: 4.0,
-      outerShadowAlpha: 0.28,
-      outerShadowBlur: 12,
+      blur: 2.4,
+      tintColor: Color(0x2B0C1018),
+      highContrastTintColor: Color(0x6B0C1018),
+      surfaceSheenPeak: 0.09,
+      surfaceSheenCounter: 0.05,
+      fresnelEdgePeak: 0.10,
+      rimHairlineAlpha: 0.09,
+      rimPrimaryAlpha: 0.34,
+      rimCounterAlpha: 0.20,
+      rimTopEdgeAlpha: 0.11,
+      rimBottomEdgeAlpha: 0.06,
+      rimStrokeWidth: 0.9,
+      innerBevelAlpha: 0.09,
+      innerBevelWidth: 2.6,
+      outerShadowAlpha: 0.18,
+      outerShadowBlur: 10,
     ),
     PlayerGlassTone.scrubber => const _PlayerGlassSpec(
-      blur: 1.8,
-      tintColor: Color(0x240B0F16),
-      highContrastTintColor: Color(0x590B0F16),
-      surfaceSheenPeak: 0.12,
-      surfaceSheenCounter: 0.08,
-      fresnelEdgePeak: 0.15,
-      rimHairlineAlpha: 0.13,
-      rimPrimaryAlpha: 0.54,
-      rimCounterAlpha: 0.36,
-      rimTopEdgeAlpha: 0.20,
-      rimBottomEdgeAlpha: 0.12,
-      rimStrokeWidth: 1.0,
-      innerBevelAlpha: 0.16,
-      innerBevelWidth: 2.8,
-      outerShadowAlpha: 0.22,
-      outerShadowBlur: 10,
+      blur: 1.6,
+      tintColor: Color(0x200C1018),
+      highContrastTintColor: Color(0x560C1018),
+      surfaceSheenPeak: 0.06,
+      surfaceSheenCounter: 0.03,
+      fresnelEdgePeak: 0.08,
+      rimHairlineAlpha: 0.08,
+      rimPrimaryAlpha: 0.26,
+      rimCounterAlpha: 0.14,
+      rimTopEdgeAlpha: 0.09,
+      rimBottomEdgeAlpha: 0.05,
+      rimStrokeWidth: 0.85,
+      innerBevelAlpha: 0.07,
+      innerBevelWidth: 2.0,
+      outerShadowAlpha: 0.12,
+      outerShadowBlur: 8,
     ),
     PlayerGlassTone.prominent => const _PlayerGlassSpec(
       blur: 2.6,
-      tintColor: Color(0x360F1520),
-      highContrastTintColor: Color(0x700F1520),
-      surfaceSheenPeak: 0.23,
-      surfaceSheenCounter: 0.15,
-      fresnelEdgePeak: 0.26,
-      rimHairlineAlpha: 0.20,
-      rimPrimaryAlpha: 0.74,
-      rimCounterAlpha: 0.52,
-      rimTopEdgeAlpha: 0.28,
-      rimBottomEdgeAlpha: 0.18,
-      rimStrokeWidth: 1.25,
-      innerBevelAlpha: 0.26,
-      innerBevelWidth: 4.2,
-      outerShadowAlpha: 0.32,
-      outerShadowBlur: 14,
+      tintColor: Color(0x38101622),
+      highContrastTintColor: Color(0x74101622),
+      surfaceSheenPeak: 0.13,
+      surfaceSheenCounter: 0.07,
+      fresnelEdgePeak: 0.14,
+      rimHairlineAlpha: 0.12,
+      rimPrimaryAlpha: 0.44,
+      rimCounterAlpha: 0.28,
+      rimTopEdgeAlpha: 0.15,
+      rimBottomEdgeAlpha: 0.09,
+      rimStrokeWidth: 1.0,
+      innerBevelAlpha: 0.12,
+      innerBevelWidth: 3.0,
+      outerShadowAlpha: 0.24,
+      outerShadowBlur: 12,
     ),
     PlayerGlassTone.hud => const _PlayerGlassSpec(
-      blur: 3.8,
-      tintColor: Color(0x420B0F16),
-      highContrastTintColor: Color(0x7A0B0F16),
-      surfaceSheenPeak: 0.17,
-      surfaceSheenCounter: 0.11,
-      fresnelEdgePeak: 0.19,
-      rimHairlineAlpha: 0.18,
-      rimPrimaryAlpha: 0.64,
-      rimCounterAlpha: 0.42,
-      rimTopEdgeAlpha: 0.22,
-      rimBottomEdgeAlpha: 0.14,
-      rimStrokeWidth: 1.2,
-      innerBevelAlpha: 0.22,
-      innerBevelWidth: 4.5,
-      outerShadowAlpha: 0.36,
-      outerShadowBlur: 18,
+      blur: 4.5,
+      tintColor: Color(0x4A0C1018),
+      highContrastTintColor: Color(0x800C1018),
+      surfaceSheenPeak: 0.09,
+      surfaceSheenCounter: 0.05,
+      fresnelEdgePeak: 0.10,
+      rimHairlineAlpha: 0.11,
+      rimPrimaryAlpha: 0.36,
+      rimCounterAlpha: 0.22,
+      rimTopEdgeAlpha: 0.12,
+      rimBottomEdgeAlpha: 0.07,
+      rimStrokeWidth: 0.95,
+      innerBevelAlpha: 0.10,
+      innerBevelWidth: 3.0,
+      outerShadowAlpha: 0.28,
+      outerShadowBlur: 16,
     ),
     PlayerGlassTone.panel => const _PlayerGlassSpec(
-      blur: 12.0,
-      tintColor: Color(0x780E1118),
-      highContrastTintColor: Color(0xAD0E1118),
-      surfaceSheenPeak: 0.14,
-      surfaceSheenCounter: 0.08,
-      fresnelEdgePeak: 0.14,
-      rimHairlineAlpha: 0.18,
-      rimPrimaryAlpha: 0.60,
-      rimCounterAlpha: 0.38,
-      rimTopEdgeAlpha: 0.20,
-      rimBottomEdgeAlpha: 0.12,
-      rimStrokeWidth: 1.15,
-      innerBevelAlpha: 0.18,
-      innerBevelWidth: 5.0,
-      outerShadowAlpha: 0.42,
-      outerShadowBlur: 24,
+      blur: 16.0,
+      tintColor: Color(0x8A0D1017),
+      highContrastTintColor: Color(0xBF0D1017),
+      surfaceSheenPeak: 0.08,
+      surfaceSheenCounter: 0.04,
+      fresnelEdgePeak: 0.08,
+      rimHairlineAlpha: 0.11,
+      rimPrimaryAlpha: 0.34,
+      rimCounterAlpha: 0.18,
+      rimTopEdgeAlpha: 0.11,
+      rimBottomEdgeAlpha: 0.06,
+      rimStrokeWidth: 0.95,
+      innerBevelAlpha: 0.08,
+      innerBevelWidth: 3.5,
+      outerShadowAlpha: 0.36,
+      outerShadowBlur: 22,
     ),
   };
 
@@ -187,44 +187,6 @@ LiquidGlassSettings playerOverlayGlassSettings(
 }) => _PlayerGlassSpec.of(
   tone,
 ).toGlassSettings(highContrast: MediaQuery.highContrastOf(context));
-
-/// Optical Liquid Glass settings for the portrait inline control bar sitting on
-/// the scaffold background (not over a PlatformView).
-LiquidGlassSettings playerInlineGlassSettings({required bool dark}) => dark
-    ? const LiquidGlassSettings(
-        bodyMode: GlassBodyMode.clear,
-        glassColor: Color(0x16FFFFFF),
-        backerColor: Colors.transparent,
-        thickness: 22,
-        blur: 3.5,
-        lightIntensity: 0.72,
-        ambientStrength: 0.05,
-        chromaticAberration: 0.02,
-        saturation: 1.25,
-        shadowElevation: 0,
-      )
-    : const LiquidGlassSettings(
-        bodyMode: GlassBodyMode.clear,
-        glassColor: Color(0x0E767680),
-        backerColor: Colors.transparent,
-        thickness: 22,
-        blur: 3.5,
-        lightIntensity: 0.48,
-        ambientStrength: 0.04,
-        chromaticAberration: 0.02,
-        shadow: [
-          BoxShadow(
-            color: Color(0x12000000),
-            blurRadius: 20,
-            offset: Offset(0, 7),
-          ),
-          BoxShadow(
-            color: Color(0x08000000),
-            blurRadius: 4,
-            offset: Offset(0, 1),
-          ),
-        ],
-      );
 
 /// Apple iOS 26 clear Liquid Glass surface built on [GlassContainer] with a
 /// low-blur optical body, curved Fresnel inner sheen, dual-lobe diagonal
@@ -377,40 +339,6 @@ class PlayerLiquidGlassOpticalLayer extends StatelessWidget {
       ],
     );
   }
-}
-
-/// Subtle Apple Liquid Glass specular rim for the portrait inline control bar
-/// on light and dark scaffold surfaces.
-class PlayerInlineGlassRim extends StatelessWidget {
-  const PlayerInlineGlassRim({
-    required this.shape,
-    required this.dark,
-    required this.child,
-    super.key,
-  });
-
-  final LiquidRoundedSuperellipse shape;
-  final bool dark;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.passthrough,
-    children: [
-      Positioned.fill(
-        child: IgnorePointer(
-          child: _PlayerGlassClip(
-            shape: shape,
-            platformViewBackdrop: false,
-            child: CustomPaint(
-              painter: _InlineGlassRimPainter(shape: shape, dark: dark),
-            ),
-          ),
-        ),
-      ),
-      child,
-    ],
-  );
 }
 
 /// Circular iOS 26 clear Liquid Glass media control button (Play/Pause, ±10s,
@@ -691,9 +619,9 @@ class _PlayerGlassRimPainter extends CustomPainter {
     final bounds = Offset.zero & size;
     final boost = pressHighlight.clamp(0.0, 1.0);
 
-    // 1. Continuous crystal perimeter hairline so the glass edge reads cleanly
-    //    even over pitch-black backgrounds.
-    const hairlineWidth = 0.8;
+    // 1. Continuous subtle perimeter hairline so the glass edge reads cleanly
+    //    over dark video frames without a bright chalky outline.
+    const hairlineWidth = 0.65;
     final hairlinePath = shape.getOuterPath(
       size.width > hairlineWidth * 2 && size.height > hairlineWidth * 2
           ? bounds.deflate(hairlineWidth / 2)
@@ -771,7 +699,7 @@ class _PlayerGlassRimPainter extends CustomPainter {
       rimPath,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.0
+        ..strokeWidth = 0.85
         ..shader = LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
@@ -791,66 +719,4 @@ class _PlayerGlassRimPainter extends CustomPainter {
       oldDelegate.shape != shape ||
       oldDelegate.spec != spec ||
       oldDelegate.pressHighlight != pressHighlight;
-}
-
-class _InlineGlassRimPainter extends CustomPainter {
-  const _InlineGlassRimPainter({required this.shape, required this.dark});
-
-  final LiquidRoundedSuperellipse shape;
-  final bool dark;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.isEmpty) return;
-    final bounds = Offset.zero & size;
-    final path = shape.getOuterPath(
-      size.width > 2 && size.height > 2 ? bounds.deflate(0.6) : bounds,
-    );
-    if (dark) {
-      canvas.drawPath(
-        path,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.0
-          ..shader = const LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: [
-              Color(0x52FFFFFF),
-              Color(0x16FFFFFF),
-              Color(0x0DFFFFFF),
-              Color(0x34FFFFFF),
-            ],
-            stops: [0.0, 0.28, 0.72, 1.0],
-          ).createShader(bounds),
-      );
-    } else {
-      canvas.drawPath(
-        path,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 0.8
-          ..color = const Color(0x1A000000),
-      );
-      final inner = shape.getOuterPath(
-        size.width > 4 && size.height > 4 ? bounds.deflate(1.3) : bounds,
-      );
-      canvas.drawPath(
-        inner,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.0
-          ..shader = const LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            colors: [Color(0xCCFFFFFF), Color(0x18FFFFFF), Color(0x66FFFFFF)],
-            stops: [0.0, 0.45, 1.0],
-          ).createShader(bounds),
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _InlineGlassRimPainter oldDelegate) =>
-      oldDelegate.shape != shape || oldDelegate.dark != dark;
 }

@@ -556,7 +556,7 @@ void main() {
     );
   }
 
-  testSeekWidgets('portrait video pins while controls and details scroll', (
+  testSeekWidgets('portrait video pins while details scroll', (
     tester,
   ) async {
     final portal = await launch(
@@ -583,24 +583,25 @@ void main() {
     final video = tester.element(surface);
 
     Future<void> doubleTapVideo() async {
-      await tester.tap(surface);
+      final origin = gestureOrigin(tester);
+      await tester.tapAt(origin);
       await tester.pump(const Duration(milliseconds: 80));
-      await tester.tap(surface);
+      await tester.tapAt(origin);
       await tester.pump();
     }
 
-    await tester.drag(surface, const Offset(0, -140));
+    await tester.drag(title, const Offset(0, -140));
     await tester.pump();
 
     final offset = scroll.pixels;
     expect(offset, greaterThan(0));
-    expect(tester.getTopLeft(controls).dy, closeTo(controlsTop - offset, .01));
+    // Overlay controls stay pinned inside the video stage while companion details scroll.
+    expect(tester.getTopLeft(controls).dy, closeTo(controlsTop, .01));
     expect(tester.getTopLeft(title).dy, closeTo(titleTop - offset, .01));
     expect(tester.getTopLeft(surface).dy, videoTop);
-    expect(find.byIcon(CupertinoIcons.pause_fill).hitTestable(), findsNothing);
     expect(portal.commands, isEmpty);
 
-    final hold = await tester.startGesture(tester.getCenter(surface));
+    final hold = await tester.startGesture(gestureOrigin(tester));
     await tester.pump(kLongPressTimeout);
     expect(speedIndicator, findsOneWidget);
     expect(portal.commands, [('rate', 2.0)]);
@@ -653,7 +654,7 @@ void main() {
       size: const Size(400, 850),
       fullscreen: false,
     );
-    await tester.drag(surface, const Offset(100, 0));
+    await tester.dragFrom(gestureOrigin(tester), const Offset(100, 0));
     await tester.pump();
     expect(preview, findsNothing);
     expect(portal.commands, isEmpty);
@@ -1026,7 +1027,7 @@ void main() {
   );
 
   testSeekWidgets(
-    'fullscreen separates center transport controls from split-wing bottom controls and clears subtitles on phone and tablet',
+    'fullscreen uses restrained center controls, top utility capsule, and unified frameless bottom bar on phone and tablet',
     (tester) async {
       final portal = await launch(
         tester,
@@ -1048,12 +1049,14 @@ void main() {
       final topCapsule = find.byKey(
         const ValueKey('player-top-actions-capsule'),
       );
-      final leftWing = find.byKey(const ValueKey('player-bottom-left-wing'));
-      final rightWing = find.byKey(const ValueKey('player-bottom-right-wing'));
+      final bottomCapsule = find.byKey(
+        const ValueKey('player-bottom-actions-capsule'),
+      );
       final scrubber = find.byKey(const ValueKey('player-fullscreen-scrubber'));
       final closeBtn = find.byKey(const ValueKey('player-fullscreen-close'));
       final lockBtn = find.byKey(const ValueKey('player-lock'));
       final muteBtn = find.byKey(const ValueKey('player-mute-button'));
+      final danmakuBtn = find.byKey(const ValueKey('player-danmaku-button'));
       final episodesBtn = find.byKey(
         const ValueKey('player-fullscreen-episodes'),
       );
@@ -1061,37 +1064,42 @@ void main() {
         const ValueKey('player-scrubber-hit-target'),
       );
 
-      // Phone landscape: full mobile-sized top/lock/center controls + split-wing bottom bar
-      // with a slim subtitle-clearing center scrubber.
+      // Phone landscape: restrained top/lock/center controls + full-width frameless
+      // scrubber with timestamps left and viewing capsule right.
       final phoneBar = tester.getRect(controls);
       final phoneScrubber = tester.getRect(scrubber);
-      final phoneLeftWing = tester.getRect(leftWing);
-      final phoneRightWing = tester.getRect(rightWing);
+      final phoneBottomCapsule = tester.getRect(bottomCapsule);
       final phoneHitTarget = tester.getRect(hitTarget);
       final phoneCenter = tester.getRect(centerControls);
       final phoneTopCapsule = tester.getRect(topCapsule);
-      expect(phoneScrubber.height, closeTo(27, 1));
-      expect(390 - phoneScrubber.top, lessThanOrEqualTo(36));
-      expect(phoneLeftWing.height, closeTo(38, 1));
-      expect(phoneRightWing.height, closeTo(38, 1));
+      expect(phoneScrubber.height, closeTo(24, 1));
+      expect(phoneBottomCapsule.height, closeTo(36, 1));
       expect(phoneBar.width, greaterThan(760));
       expect(phoneHitTarget.height, greaterThanOrEqualTo(44));
       expect(phoneCenter.bottom, lessThan(phoneBar.top));
-      expect(phoneCenter.height, closeTo(64, 1));
-      expect(tester.getSize(closeBtn), const Size(44, 44));
-      expect(tester.getSize(lockBtn), const Size(44, 44));
-      expect(phoneTopCapsule.height, closeTo(44, 1));
+      expect(phoneCenter.height, closeTo(56, 1));
+      expect(tester.getSize(closeBtn), const Size(40, 40));
+      expect(tester.getSize(lockBtn), const Size(40, 40));
+      expect(phoneTopCapsule.height, closeTo(40, 1));
       expect(find.descendant(of: topCapsule, matching: muteBtn), findsNothing);
+      expect(
+        find.descendant(of: topCapsule, matching: danmakuBtn),
+        findsNothing,
+      );
       expect(
         find.descendant(of: topCapsule, matching: episodesBtn),
         findsNothing,
       );
       expect(
-        find.descendant(of: rightWing, matching: muteBtn),
+        find.descendant(of: bottomCapsule, matching: muteBtn),
         findsOneWidget,
       );
       expect(
-        find.descendant(of: rightWing, matching: episodesBtn),
+        find.descendant(of: bottomCapsule, matching: danmakuBtn),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: bottomCapsule, matching: episodesBtn),
         findsOneWidget,
       );
       expect(
@@ -1102,15 +1110,15 @@ void main() {
         findsNothing,
       );
       expect(
-        find.descendant(of: leftWing, matching: find.text('02:05')),
+        find.descendant(of: controls, matching: find.text('02:05')),
         findsOneWidget,
       );
       expect(
-        find.descendant(of: rightWing, matching: find.text('24:00')),
+        find.descendant(of: controls, matching: find.text('24:00')),
         findsOneWidget,
       );
 
-      // Mute button in bottom-right wing and center transport actions work as expected.
+      // Mute button in bottom viewing capsule and center transport actions work.
       await tester.tap(muteBtn);
       await tester.pump();
       await tester.tap(find.byIcon(CupertinoIcons.gobackward_10));
@@ -1123,20 +1131,20 @@ void main() {
         ('pause', null),
       ]);
 
-      // iPhone landscape safe area keeps center scrubber compact to clear hardcoded subtitles.
+      // iPhone landscape safe area keeps bottom bar cleanly inset from screen edges.
       tester.view.padding = const FakeViewPadding(
         left: 59,
         right: 59,
         bottom: 21,
       );
       await tester.pump();
-      final iosSafeScrubber = tester.getRect(scrubber);
-      expect(iosSafeScrubber.height, closeTo(27, 1));
-      expect(390 - iosSafeScrubber.top, lessThanOrEqualTo(36));
+      final iosSafeBar = tester.getRect(controls);
+      expect(iosSafeBar.left, greaterThanOrEqualTo(59));
+      expect(844 - iosSafeBar.right, greaterThanOrEqualTo(59));
       tester.view.padding = FakeViewPadding.zero;
       await tester.pump();
 
-      // Buffering hides the center transport buttons to avoid overlapping the spinner.
+      // Buffering while playing hides center transport buttons so they do not overlap the spinner.
       portal.store.playback.value = const PlaybackState(
         phase: PlaybackPhase.content,
         surfaceReady: true,
@@ -1155,17 +1163,16 @@ void main() {
       await tester.pump();
       expect(centerControls, findsOneWidget);
 
-      // Tablet fullscreen keeps generous 44pt top/lock controls, 40pt wings, and 29pt center scrubber.
+      // Tablet fullscreen scales center controls and bottom viewing capsule cleanly.
       tester.view.physicalSize = const Size(1180, 820);
       await tester.pump();
-      expect(tester.getRect(scrubber).height, closeTo(29, 1));
-      expect(tester.getRect(leftWing).height, closeTo(40, 1));
-      expect(tester.getRect(rightWing).height, closeTo(40, 1));
-      expect(tester.getSize(closeBtn), const Size(44, 44));
-      expect(tester.getSize(lockBtn), const Size(44, 44));
-      expect(tester.getRect(topCapsule).height, closeTo(44, 1));
+      expect(tester.getRect(centerControls).height, closeTo(62, 1));
+      expect(tester.getRect(bottomCapsule).height, closeTo(38, 1));
+      expect(tester.getSize(closeBtn), const Size(40, 40));
+      expect(tester.getSize(lockBtn), const Size(40, 40));
+      expect(tester.getRect(topCapsule).height, closeTo(40, 1));
 
-      // Narrow Split View fullscreen collapses cleanly to a single bar and stays overflow-free.
+      // Narrow Split View fullscreen stays compact and overflow-free.
       tester.view.physicalSize = const Size(320, 640);
       await tester.pump();
       expect(tester.getRect(controls).width, lessThanOrEqualTo(320));

@@ -1268,6 +1268,12 @@ void main() {
         ),
       );
       expect(portal.scripts, isEmpty);
+      await tester.tap(find.text(store.t('playerTabComments')));
+      await tester.pump();
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
       expect(
         portal.communityRequests.any(
           (request) => request['action'] == 'comments',
@@ -1279,6 +1285,10 @@ void main() {
         findsOneWidget,
       );
       expect(senderFixture.requests, isEmpty);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('player-danmaku-send')),
+      );
+      await tester.pump();
       await tester.tap(find.byKey(const ValueKey('player-danmaku-send')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 200));

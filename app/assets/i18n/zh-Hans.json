@@ -281,5 +281,12 @@
   "libraryCatalogEnd": "已展示全部已加载片库",
   "skippedOpHint": "已跳过片头 +85 秒",
   "cancelReply": "取消回复",
-  "expandSection": "查看{title}"
+  "expandSection": "查看{title}",
+  "playerTabDetails": "详情",
+  "playerTabComments": "评论",
+  "allEpisodes": "全部 {n} 集",
+  "sendDanmakuShort": "发弹幕",
+  "saveShort": "追番",
+  "castAction": "投屏",
+  "castingAction": "投屏中"
 }
