@@ -1054,12 +1054,87 @@ void main() {
         findsOneWidget,
       );
       expect(store.unreadNotifications, 2);
+      final first = find.byKey(const ValueKey('notification-20'));
+      final second = find.byKey(const ValueKey('notification-21'));
+      final markFirst = find.byKey(
+        const ValueKey('notification-mark-read-episode:20'),
+      );
+      final cover = find.descendant(
+        of: first,
+        matching: find.byType(ClipRSuperellipse),
+      );
+      final firstCover = tester.element(cover);
+      expect(find.bySemanticsLabel(store.t('markRead')), findsNWidgets(2));
+      expect(tester.getSize(markFirst), const Size.square(44));
+      await tester.tap(markFirst);
+      await frames(tester);
+      expect(store.unreadNotifications, 1);
+      expect(store.notificationRead(store.notifications.first), isTrue);
+      expect(store.notificationRead(store.notifications.last), isFalse);
+      expect(markFirst, findsNothing);
+      expect(store.browserVisible, isFalse);
+
+      expect(tester.element(cover), same(firstCover));
+      await tester.tap(find.text('${store.t('unread')} 1'));
+      await frames(tester);
+      expect(first, findsNothing);
+      expect(second, findsOneWidget);
+      await tester.tap(find.text(store.t('all')));
+      await tester.pump();
+      expect(tester.element(cover), same(firstCover));
+      await frames(tester);
+      expect(portal.communityRequests.single['action'], 'notifications');
+
       await tester.tap(find.bySemanticsLabel(store.t('markAllRead')));
       await frames(tester);
       expect(store.unreadNotifications, 0);
       await tester.tap(find.text('${store.t('unread')} 0'));
       await frames(tester);
       expect(find.text(store.t('noUnreadNotifications')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'marking one unread update removes just that row without opening a video',
+    (tester) async {
+      final (store, portal) = await setup(tester);
+      tester.view.physicalSize = const Size(320, 680);
+      portal.communityResponse = {
+        'ok': true,
+        'owner': 'reader',
+        'items': [notificationJson('20'), notificationJson('21')],
+      };
+      await store.refreshNotifications();
+      await mount(
+        tester,
+        NotificationsPage(store: store),
+        brightness: Brightness.dark,
+        scale: 1.8,
+      );
+      final control = tester.widget<GlassSegmentedControl>(
+        find.byType(GlassSegmentedControl),
+      );
+      expect(control.indicatorExpansion, EdgeInsets.zero);
+      await tester.tap(find.text('${store.t('unread')} 2'));
+      await frames(tester);
+      await tester.tap(
+        find.byKey(const ValueKey('notification-mark-read-episode:20')),
+      );
+      await frames(tester);
+      expect(find.byKey(const ValueKey('notification-20')), findsNothing);
+      expect(find.byKey(const ValueKey('notification-21')), findsOneWidget);
+      expect(find.text('${store.t('unread')} 1'), findsOneWidget);
+      await tester.tap(find.bySemanticsLabel(store.t('markRead')));
+      await frames(tester);
+      expect(find.text(store.t('noUnreadNotifications')), findsOneWidget);
+      expect(store.unreadNotifications, 0);
+      expect(store.playingAnime, isNull);
+      expect(portal.communityRequests.single['action'], 'notifications');
+      await tester.tap(find.bySemanticsLabel(store.t('refresh')));
+      await frames(tester);
+      expect(portal.communityRequests, hasLength(2));
+      expect(store.unreadNotifications, 0);
       expect(tester.takeException(), isNull);
     },
   );

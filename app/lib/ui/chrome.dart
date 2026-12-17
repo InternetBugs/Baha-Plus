@@ -358,6 +358,7 @@ class BahaSegmentedControl extends StatelessWidget {
     this.fontSize = 13,
     this.minHeight = 38,
     this.insideGlassContainer = false,
+    this.insetIndicator = false,
     super.key,
   }) : isScrollable = false,
        labelPadding = null;
@@ -371,6 +372,7 @@ class BahaSegmentedControl extends StatelessWidget {
     this.labelPadding = const EdgeInsets.symmetric(horizontal: 14),
     super.key,
   }) : isScrollable = true,
+       insetIndicator = false,
        insideGlassContainer = false;
 
   final List<GlassSegment> segments;
@@ -380,6 +382,9 @@ class BahaSegmentedControl extends StatelessWidget {
   final double minHeight;
   final bool isScrollable;
   final bool insideGlassContainer;
+
+  /// Keeps the moving lens inside its track, even during a fast drag.
+  final bool insetIndicator;
   final EdgeInsetsGeometry? labelPadding;
 
   @override
@@ -425,20 +430,61 @@ class BahaSegmentedControl extends StatelessWidget {
         onSegmentSelected: onSegmentSelected,
       );
     }
-    return GlassSegmentedControl(
+    final reduceMotion =
+        insetIndicator && MediaQuery.disableAnimationsOf(context);
+    final inset = insideGlassContainer || insetIndicator;
+    // The lens stretches vertically by up to 24% during a horizontal drag.
+    final padding = insetIndicator ? controlHeight * .11 : 2.0;
+    final control = GlassSegmentedControl(
+      key: reduceMotion ? ValueKey(selectedIndex) : null,
       height: controlHeight,
       borderRadius: controlHeight / 2,
-      backgroundColor: bgColor,
+      padding: EdgeInsets.all(padding),
+      indicatorBorderRadius: insetIndicator ? controlHeight / 2 - padding : null,
+      backgroundColor: insetIndicator ? CupertinoColors.transparent : bgColor,
       indicatorColor: indicatorColor,
-      indicatorExpansion: insideGlassContainer
+      indicatorExpansion: inset
           ? EdgeInsets.zero
           : const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-      indicatorPinchStrength: insideGlassContainer ? 0.0 : 0.4,
+      indicatorPinchStrength: inset ? 0.0 : 0.4,
+      indicatorSettings: insetIndicator
+          ? LiquidGlassSettings(
+              glassColor: dark
+                  ? const Color(0x30ffffff)
+                  : const Color(0x99ffffff),
+              thickness: 8,
+              refractiveIndex: 1.02,
+              lightIntensity: .45,
+            )
+          : null,
       selectedTextStyle: selectedStyle,
       unselectedTextStyle: unselectedStyle,
       selectedIndex: selectedIndex,
       segments: segments,
       onSegmentSelected: onSegmentSelected,
+    );
+    if (!insetIndicator) return control;
+
+    final radius = BorderRadius.circular(controlHeight / 2);
+    return DecoratedBox(
+      decoration: ShapeDecoration(
+        shape: RoundedSuperellipseBorder(
+          borderRadius: radius,
+          side: BorderSide(
+            color: dark ? const Color(0x26ffffff) : const Color(0x14000000),
+            width: .5,
+          ),
+        ),
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            CupertinoColors.tertiarySystemFill.resolveFrom(context),
+            CupertinoColors.secondarySystemFill.resolveFrom(context),
+          ],
+        ),
+      ),
+      child: ClipRSuperellipse(borderRadius: radius, child: control),
     );
   }
 }

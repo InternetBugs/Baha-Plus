@@ -53,7 +53,7 @@ class _NotificationsPageState extends State<NotificationsPage>
     _refresh = Timer.periodic(AppStore.notificationRefreshInterval, (_) {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
           ModalRoute.of(context)?.isCurrent == true) {
-        unawaited(store.refreshNotifications(force: false));
+        unawaited(store.refreshNotifications());
       }
     });
   }
@@ -86,12 +86,14 @@ class _NotificationsPageState extends State<NotificationsPage>
     return ListenableBuilder(
       listenable: store,
       builder: (context, _) {
-        final items = store.notifications
-            .where((item) => !_unreadOnly || !store.notificationRead(item))
-            .toList();
-        final hasError = store.notificationsError != null;
-        final isEmpty = items.isEmpty && store.notificationsError == null;
-        final prefix = (hasError ? 1 : 0) + (isEmpty ? 1 : 0);
+        final filtered =
+            _unreadOnly &&
+            store.unreadNotifications < store.notifications.length;
+        final items = filtered
+            ? store.notifications
+                  .where((item) => !store.notificationRead(item))
+                  .toList()
+            : store.notifications;
         return GlassScaffold(
           key: const ValueKey('notifications-page'),
           backgroundColor: Theme.of(context).scaffoldBackgroundColor,
@@ -143,13 +145,16 @@ class _NotificationsPageState extends State<NotificationsPage>
               ),
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: EdgeInsets.fromLTRB(hPad.left, 0, hPad.right, 16),
+                  padding: EdgeInsets.fromLTRB(hPad.left, 0, hPad.right, 10),
                   child: Align(
                     alignment: AlignmentDirectional.centerStart,
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 280),
+                      constraints: const BoxConstraints(maxWidth: 420),
                       child: BahaSegmentedControl(
                         key: const ValueKey('notifications-filter-control'),
+                        minHeight: 42,
+                        fontSize: 14,
+                        insetIndicator: true,
                         selectedIndex: _unreadOnly ? 1 : 0,
                         segments: [
                           GlassSegment(label: store.t('all')),
@@ -170,143 +175,185 @@ class _NotificationsPageState extends State<NotificationsPage>
                   hasScrollBody: false,
                   child: Center(child: CupertinoActivityIndicator()),
                 )
-              else
-                SliverPadding(
-                  padding: EdgeInsets.fromLTRB(
-                    hPad.left,
-                    0,
-                    hPad.right,
-                    safe.bottom + 24,
+              else ...[
+                if (store.notificationsError != null || items.isEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: hPad,
+                      child: _status(context, hasItems: items.isNotEmpty),
+                    ),
                   ),
-                  sliver: SliverList.builder(
-                    itemCount: prefix + items.length,
-                    itemBuilder: (context, index) {
-                      var cursor = index;
-                      if (hasError) {
-                        if (cursor == 0) {
-                          return CommunityEmpty(
-                            icon: store.notificationsError == 'login'
-                                ? CupertinoIcons.person_crop_circle
-                                : CupertinoIcons.wifi_exclamationmark,
-                            title: communityError(
-                              store,
-                              store.notificationsError,
-                            ),
-                            action: GlassActionPill(
-                              label: store.t(
-                                store.notificationsError == 'login'
-                                    ? 'connectAccount'
-                                    : 'retry',
-                              ),
-                              onTap: store.notificationsError == 'login'
-                                  ? () {
-                                      Navigator.pop(context);
-                                      store.connectAccount();
-                                    }
-                                  : store.refreshNotifications,
-                            ),
-                          );
-                        }
-                        cursor--;
-                      }
-                      if (isEmpty) {
-                        if (cursor == 0) {
-                          return CommunityEmpty(
-                            icon: CupertinoIcons.bell,
-                            title: store.t(
-                              _unreadOnly
-                                  ? 'noUnreadNotifications'
-                                  : 'noNotifications',
-                            ),
-                            message: store.t('noNotificationsHint'),
-                          );
-                        }
-                        cursor--;
-                      }
-                      final item = items[cursor];
-                      final read = store.notificationRead(item);
-                      final opening = _openingId == item.id;
-                      return Semantics(
-                        key: ValueKey('notification-item-${item.id}'),
-                        button: true,
-                        label: '${item.title}, ${item.time}',
-                        child: PressableSurface(
-                          key: ValueKey('notification-${item.videoId}'),
-                          pressedScale: 0.985,
-                          onTap: _openingId == null
-                              ? () => unawaited(_openItem(item))
-                              : null,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 16),
-                            child: Row(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                ClipRSuperellipse(
-                                  borderRadius: BorderRadius.circular(
-                                    BahaRadius.tile,
-                                  ),
-                                  child: Artwork(
-                                    item.cover,
-                                    width: 60,
-                                    height: 60,
-                                  ),
-                                ),
-                                const SizedBox(width: 16),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        item.title,
-                                        style: TextStyle(
-                                          fontSize: 14,
-                                          height: 1.5,
-                                          fontWeight: read
-                                              ? FontWeight.w400
-                                              : FontWeight.w600,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 7),
-                                      Text(
-                                        item.time,
-                                        style: TextStyle(
-                                          color: secondary(context),
-                                          fontSize: 12,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                const SizedBox(width: 10),
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 8),
-                                  child: opening
-                                      ? const CupertinoActivityIndicator(
-                                          radius: 7,
-                                        )
-                                      : Icon(
-                                          read
-                                              ? CupertinoIcons.chevron_right
-                                              : CupertinoIcons.circle_fill,
-                                          size: read ? 13 : 7,
-                                          color: read
-                                              ? secondary(context)
-                                              : brandBlue,
-                                        ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      );
-                    },
-                  ),
+                // Keep the visible covers in the full list mounted while
+                // filtering. Both lists still build their rows lazily.
+                SliverVisibility(
+                  key: const ValueKey('notifications-all-list'),
+                  visible: !filtered,
+                  maintainState: true,
+                  sliver: _notificationList(store.notifications, hPad),
                 ),
+                if (filtered) _notificationList(items, hPad),
+                SliverToBoxAdapter(child: SizedBox(height: safe.bottom + 24)),
+              ],
             ],
           ),
         );
       },
+    );
+  }
+
+  Widget _status(BuildContext context, {required bool hasItems}) {
+    final error = store.notificationsError;
+    if (error == null) {
+      return CommunityEmpty(
+        icon: CupertinoIcons.bell,
+        title: store.t(
+          _unreadOnly ? 'noUnreadNotifications' : 'noNotifications',
+        ),
+        message: store.t('noNotificationsHint'),
+      );
+    }
+    if (hasItems) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Text(
+          communityError(store, error),
+          style: TextStyle(fontSize: 13, color: secondary(context)),
+        ),
+      );
+    }
+    final login = error == 'login';
+    return CommunityEmpty(
+      icon: login
+          ? CupertinoIcons.person_crop_circle
+          : CupertinoIcons.wifi_exclamationmark,
+      title: communityError(store, error),
+      action: GlassActionPill(
+        label: store.t(login ? 'connectAccount' : 'retry'),
+        onTap: login
+            ? () {
+                Navigator.pop(context);
+                store.connectAccount();
+              }
+            : store.refreshNotifications,
+      ),
+    );
+  }
+
+  Widget _notificationList(List<AnimeNotification> items, EdgeInsets padding) {
+    final indices = {
+      for (final (index, item) in items.indexed)
+        ValueKey('notification-item-${item.id}'): index,
+    };
+    return SliverPadding(
+      padding: padding,
+      sliver: SliverList.builder(
+        itemCount: items.length,
+        findChildIndexCallback: (key) => indices[key],
+        itemBuilder: (context, index) =>
+            _notificationRow(context, items[index]),
+      ),
+    );
+  }
+
+  Widget _notificationRow(BuildContext context, AnimeNotification item) {
+    final read = store.notificationRead(item);
+    final opening = _openingId == item.id;
+    final cover = ClipRSuperellipse(
+      borderRadius: BorderRadius.circular(BahaRadius.tile),
+      child: Artwork(item.cover, width: 60, height: 60),
+    );
+    return Row(
+      key: ValueKey('notification-item-${item.id}'),
+      children: [
+        Expanded(
+          child: Semantics(
+            button: true,
+            child: PressableSurface(
+              key: ValueKey('notification-${item.videoId}'),
+              pressedScale: 0.985,
+              onTap: _openingId == null
+                  ? () => unawaited(_openItem(item))
+                  : null,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 14),
+                child: Row(
+                  children: [
+                    Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        cover,
+                        if (!read)
+                          Positioned.fill(
+                            child: GlassBadge.dot(
+                              dotColor: brandBlue,
+                              semanticLabel: store.t('unread'),
+                              position: BadgePosition.topLeft,
+                              child: const SizedBox.expand(),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            item.title,
+                            style: TextStyle(
+                              fontSize: 14,
+                              height: 1.5,
+                              fontWeight: read
+                                  ? FontWeight.w400
+                                  : FontWeight.w600,
+                            ),
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            item.time,
+                            style: TextStyle(
+                              color: secondary(context),
+                              fontSize: 13,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    if (read && !opening) ...[
+                      const SizedBox(width: 10),
+                      Icon(
+                        CupertinoIcons.chevron_right,
+                        size: 14,
+                        color: secondary(context),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        if (opening)
+          const SizedBox.square(
+            dimension: 44,
+            child: Center(child: CupertinoActivityIndicator(radius: 8)),
+          )
+        else if (!read)
+          Padding(
+            padding: const EdgeInsetsDirectional.only(start: 10),
+            child: GlassIconButton(
+              key: ValueKey('notification-mark-read-${item.id}'),
+              semanticLabel: store.t('markRead'),
+              size: 44,
+              icon: const Icon(
+                CupertinoIcons.checkmark,
+                color: brandBlue,
+                size: 20,
+              ),
+              onPressed: () => store.markNotificationsRead(item),
+            ),
+          ),
+      ],
     );
   }
 
