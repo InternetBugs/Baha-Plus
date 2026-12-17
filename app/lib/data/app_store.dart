@@ -207,8 +207,18 @@ class AppStore extends ChangeNotifier {
     }
     if (account != null) {
       store.accountProfile = account.profile;
-      if (store.accountProfile != null) {
+      if (account.profile case final profile?) {
         store._profileCheckedAt = account.profileCheckedAt;
+        final owner = profile.id.toLowerCase();
+        final (items, read) = await (
+          store._notificationCache.load(owner),
+          store._notificationCache.readIds(owner),
+        ).wait;
+        if (items != null) {
+          store.notifications = items;
+          store._notificationOwner = owner;
+          store._readNotifications.addAll(read);
+        }
       }
       store.favorites = account.favorites;
       store.history = account.history;
@@ -458,6 +468,11 @@ class AppStore extends ChangeNotifier {
   final accountNotifier = ValueNotifier(0);
   final browserNotifier = ValueNotifier(0);
   final catalogNotifier = ValueNotifier(0);
+  static const notificationRefreshInterval = Duration(minutes: 1);
+  late final _notificationCache = NotificationCache(storage);
+  String? _notificationOwner;
+  DateTime? _notificationsRefreshedAt;
+  bool get hasNotificationSnapshot => _notificationOwner != null;
   List<AnimeNotification> notifications = [];
   final Set<String> _readNotifications = {};
   int _readRevision = 0;
@@ -822,8 +837,13 @@ class AppStore extends ChangeNotifier {
     );
   }
 
-  Future<void> refreshNotifications() async {
-    if (notificationsLoading) return;
+  Future<void> refreshNotifications({bool force = true}) async {
+    if (_disposed || loggingOut || notificationsLoading) return;
+    final refreshed = _notificationsRefreshedAt;
+    if (!force && refreshed != null && notificationsError == null) {
+      final age = DateTime.now().difference(refreshed);
+      if (!age.isNegative && age < notificationRefreshInterval) return;
+    }
     final generation = ++_notificationGeneration;
     final owner = accountProfile?.id.toLowerCase();
     notificationsLoading = true;
@@ -837,44 +857,21 @@ class AppStore extends ChangeNotifier {
       if (actualOwner.isEmpty || (owner != null && actualOwner != owner)) {
         throw const CommunityException('login');
       }
-      final raw = result['items'] as List;
-      if (raw.length > 200) {
-        throw const FormatException('Too many notifications');
+      final items = AnimeNotification.parseList(result['items'] as List);
+      // Same-account refreshes must preserve marks made while fetching.
+      if (actualOwner != _notificationOwner) {
+        final read = await _notificationCache.readIds(actualOwner);
+        if (_disposed || generation != _notificationGeneration) return;
+        _readNotifications
+          ..clear()
+          ..addAll(read);
+        _readRevision++;
       }
-      final items = raw is List<AnimeNotification>
-          ? raw
-          : raw
-                .map((item) => AnimeNotification.fromJson(item as Json))
-                .toList();
-      if (items.map((item) => item.id).toSet().length != items.length) {
-        throw const FormatException('Duplicate notifications');
-      }
-      final stored = await storage.read('baha.notifications.read.$actualOwner');
-      if (_disposed || generation != _notificationGeneration) return;
-      final currentRead = actualOwner == _notificationOwner
-          ? _readNotifications.toSet()
-          : <String>{};
-      _readNotifications.clear();
-      if (stored != null) {
-        try {
-          _readNotifications.addAll(
-            (jsonDecode(stored) as List)
-                .cast<String>()
-                .take(500)
-                .toList()
-                .reversed,
-          );
-        } catch (_) {}
-      }
-      for (final id in currentRead) {
-        _readNotifications.remove(id);
-        _readNotifications.add(id);
-      }
-      _trimReadNotifications();
-      _readRevision++;
       notifications = items;
       _notificationOwner = actualOwner;
+      _notificationsRefreshedAt = DateTime.now();
       diagnostics.record('notifications.completed', {'count': items.length});
+      await _writeAccountData(() => _notificationCache.save(actualOwner, items));
     } catch (error, stack) {
       if (_disposed || generation != _notificationGeneration) return;
       notificationsError = error is CommunityException ? error.code : 'network';
@@ -883,11 +880,7 @@ class AppStore extends ChangeNotifier {
         'type': error.runtimeType.toString(),
         'stack': stack.toString().split('\n').take(12).toList(),
       });
-      if (notificationsError == 'login') {
-        notifications = [];
-        _readNotifications.clear();
-        _readRevision++;
-      }
+      if (notificationsError == 'login') await _clearNotificationSnapshot();
     } finally {
       if (!_disposed && generation == _notificationGeneration) {
         notificationsLoading = false;
@@ -896,7 +889,6 @@ class AppStore extends ChangeNotifier {
     }
   }
 
-  String? _notificationOwner;
   Future<void> markNotificationsRead([AnimeNotification? item]) async {
     final owner = _notificationOwner;
     if (owner == null) return;
@@ -942,14 +934,14 @@ class AppStore extends ChangeNotifier {
     }
   }
 
-  void _resetNotifications() {
-    _notificationGeneration++;
+  Future<void> _clearNotificationSnapshot() async {
+    final needsClear = hasNotificationSnapshot && !loggingOut;
     notifications = [];
     _readNotifications.clear();
     _readRevision++;
     _notificationOwner = null;
-    notificationsLoading = false;
-    notificationsError = null;
+    _notificationsRefreshedAt = null;
+    if (needsClear) await _writeAccountData(_notificationCache.clear);
   }
 
   String t(String key) => dictionaries[language]?[key] ?? key;
@@ -2245,7 +2237,10 @@ class AppStore extends ChangeNotifier {
     bool resetComments = true,
     bool clearCache = true,
   }) {
-    _resetNotifications();
+    _notificationGeneration++;
+    unawaited(_clearNotificationSnapshot());
+    notificationsLoading = false;
+    notificationsError = null;
     if (clearProfile) accountProfile = null;
     favorites = [];
     history = [];

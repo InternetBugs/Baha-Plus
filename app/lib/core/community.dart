@@ -204,6 +204,19 @@ class CommentDraft {
 }
 
 class AnimeNotification {
+  static List<AnimeNotification> parseList(List raw) {
+    if (raw.length > 200) {
+      throw const FormatException('Too many notifications');
+    }
+    final items = raw is List<AnimeNotification>
+        ? raw
+        : raw.map((item) => AnimeNotification.fromJson(item as Json)).toList();
+    if (items.map((item) => item.id).toSet().length != items.length) {
+      throw const FormatException('Duplicate notifications');
+    }
+    return items;
+  }
+
   AnimeNotification.fromJson(Json json)
     : id = _text(json['id'], 500, empty: false),
       title = _text(json['title'], 500, empty: false),

@@ -156,8 +156,7 @@ class _AppRootState extends State<AppRoot>
     // An inactive app would make community() throw 'unavailable', which would
     // leave a visible error state on a start that never showed the main screen.
     if (!mounted || !store.hasAccount || !store.applicationActive) return;
-    if (store.notificationsLoading) return;
-    await store.refreshNotifications();
+    await store.refreshNotifications(force: false);
   }
 
   void _scheduleCatalogRefresh() =>

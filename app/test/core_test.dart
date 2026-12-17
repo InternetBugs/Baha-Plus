@@ -937,9 +937,16 @@ void main() {
         unorderedEquals([CatalogCache.key, AccountCache.key]),
       );
       preferences.values[AccountCache.key] = 'legacy';
+      await NotificationCache(disk).save('reader', []);
+      final feed = File('${root.path}/${NotificationCache.key}.json');
+      expect(await feed.exists(), isTrue);
+      preferences.removals.clear();
       await disk.clearAccountData();
-      expect(preferences.removals.last, AccountCache.key);
-      expect(preferences.removals, hasLength(3));
+      expect(await feed.exists(), isFalse);
+      expect(
+        preferences.removals,
+        unorderedEquals([AccountCache.key, NotificationCache.key]),
+      );
       expect(preferences.values.containsKey(AccountCache.key), isFalse);
       expect(await AccountCache(disk).load(), isNull);
       expect(await CatalogCache(disk).load(), isNotNull);

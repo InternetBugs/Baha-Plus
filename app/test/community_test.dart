@@ -10,6 +10,7 @@ import 'package:baha_plus/core/models.dart';
 import 'package:baha_plus/core/playback_state.dart';
 import 'package:baha_plus/data/app_store.dart';
 import 'package:baha_plus/data/app_diagnostics.dart';
+import 'package:baha_plus/data/device_storage.dart';
 import 'core_test.dart' show FakePortal, FakeSearch, MemoryStorage;
 
 Json commentJson(String id) => {
@@ -656,6 +657,9 @@ void main() {
       ]);
       await store.refreshNotifications();
       expect(store.unreadNotifications, 1);
+      final cache = NotificationCache(disk);
+      expect(await cache.load('reader'), hasLength(2));
+      expect(await cache.load('other'), isNull);
       portal.communityResponse = {
         'ok': true,
         'owner': 'other',
@@ -665,9 +669,84 @@ void main() {
       expect(store.notificationsError, 'login');
       expect(store.notifications, isEmpty);
       expect(store.unreadNotifications, 0);
+      expect(await cache.load('reader'), isNull);
       expect(disk.values.containsKey('baha.notifications.read.other'), isFalse);
     },
   );
+
+  test(
+    'notification cache restores the list and read markers before refresh',
+    () async {
+      final (store, portal, disk) = await setup();
+      await AccountCache(disk).save({
+        'profile': {'id': 'Reader', 'displayName': '讀者'},
+        'favorites': [],
+        'history': [],
+      });
+      portal.communityResponse = {
+        'ok': true,
+        'owner': 'reader',
+        'items': [notificationJson('20'), notificationJson('21')],
+      };
+      await store.refreshNotifications();
+      await store.markNotificationsRead(store.notifications.first);
+      final restored = await AppStore.create(
+        storage: disk,
+        accountApi: portal.accountApi,
+        metadataApi: FakeMetadata(),
+        animeSearch: FakeSearch(),
+      );
+      addTearDown(restored.dispose);
+      expect(restored.notifications.map((item) => item.videoId), ['20', '21']);
+      expect(restored.notificationRead(restored.notifications.first), isTrue);
+      expect(restored.unreadNotifications, 1);
+      portal.communityResponse = {'ok': false, 'code': 'network'};
+      await restored.refreshNotifications(force: false);
+      expect(restored.notificationsError, 'network');
+      expect(restored.notifications, hasLength(2));
+
+      portal.communityPending = Completer<Json>();
+      final loading = restored.refreshNotifications(force: false);
+      await restored.markNotificationsRead(restored.notifications.last);
+      portal.communityPending!.complete({
+        'ok': true,
+        'owner': 'reader',
+        'items': [notificationJson('22'), notificationJson('21')],
+      });
+      await loading;
+      expect(restored.unreadNotifications, 1);
+      expect(restored.notificationRead(restored.notifications.last), isTrue);
+      expect(restored.notifications.first.videoId, '22');
+      await restored.refreshNotifications(force: false);
+      expect(portal.communityRequests, hasLength(3));
+
+      portal.communityPending = null;
+      portal.communityResponse = {'ok': true, 'owner': 'reader', 'items': []};
+      await restored.refreshNotifications();
+      expect(restored.hasNotificationSnapshot, isTrue);
+      expect(restored.notifications, isEmpty);
+      expect(await NotificationCache(disk).load('reader'), isEmpty);
+      await restored.logoutAccount();
+      expect(disk.values.containsKey(NotificationCache.key), isFalse);
+    },
+  );
+
+  test('notification cache rejects invalid or duplicate items', () async {
+    final disk = MemoryStorage();
+    final cache = NotificationCache(disk);
+    for (final items in [
+      [notificationJson('20'), notificationJson('20')],
+      [
+        {...notificationJson('20'), 'cover': 'https://invalid.test/20.jpg'},
+      ],
+    ]) {
+      disk.values[NotificationCache.key] = jsonEncode({
+        'owner': 'reader',
+        'items': items,
+      });
+      expect(await cache.load('reader'), isNull);
+    }
+  });
 
   test(
     'notification diagnostics record outcomes without account or item content',

@@ -49,11 +49,11 @@ class _NotificationsPageState extends State<NotificationsPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    unawaited(store.refreshNotifications());
-    _refresh = Timer.periodic(const Duration(minutes: 1), (_) {
+    unawaited(store.refreshNotifications(force: false));
+    _refresh = Timer.periodic(AppStore.notificationRefreshInterval, (_) {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
           ModalRoute.of(context)?.isCurrent == true) {
-        unawaited(store.refreshNotifications());
+        unawaited(store.refreshNotifications(force: false));
       }
     });
   }
@@ -63,7 +63,7 @@ class _NotificationsPageState extends State<NotificationsPage>
     if (state == AppLifecycleState.resumed &&
         mounted &&
         ModalRoute.of(context)?.isCurrent == true) {
-      unawaited(store.refreshNotifications());
+      unawaited(store.refreshNotifications(force: false));
     }
   }
 
@@ -165,7 +165,7 @@ class _NotificationsPageState extends State<NotificationsPage>
                   ),
                 ),
               ),
-              if (store.notificationsLoading && store.notifications.isEmpty)
+              if (store.notificationsLoading && !store.hasNotificationSnapshot)
                 const SliverFillRemaining(
                   hasScrollBody: false,
                   child: Center(child: CupertinoActivityIndicator()),

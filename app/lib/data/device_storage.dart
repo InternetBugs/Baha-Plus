@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../core/community.dart';
 import '../core/models.dart';
 
 abstract interface class DeviceStorage {
@@ -28,7 +29,11 @@ class PreferencesStorage implements BatchDeviceStorage {
   Future<Directory>? _directory;
   final _blobOperations = <String, Future<void>>{};
   final _clearedLegacyKeys = <String>{};
-  static const _blobKeys = {CatalogCache.key, AccountCache.key};
+  static const _blobKeys = {
+    CatalogCache.key,
+    AccountCache.key,
+    NotificationCache.key,
+  };
 
   @override
   Future<Map<String, String>> readAll(Set<String> keys) async {
@@ -119,13 +124,16 @@ class PreferencesStorage implements BatchDeviceStorage {
 
   @override
   Future<void> clearAccountData() async {
-    await _withBlob(AccountCache.key, (file) async {
-      _clearedLegacyKeys.remove(AccountCache.key);
-      await _clearLegacy(AccountCache.key);
-      for (final target in [file, File('${file.path}.tmp')]) {
-        if (await target.exists()) await target.delete();
-      }
-    });
+    await Future.wait([
+      for (final key in [AccountCache.key, NotificationCache.key])
+        _withBlob(key, (file) async {
+          _clearedLegacyKeys.remove(key);
+          await _clearLegacy(key);
+          for (final target in [file, File('${file.path}.tmp')]) {
+            if (await target.exists()) await target.delete();
+          }
+        }),
+    ]);
     final keys = (await _preferences.getKeys())
         .where(
           (key) =>
@@ -159,6 +167,46 @@ class CatalogCache {
     final encoded = catalog.encode();
     if (_tooLarge(encoded)) return;
     await storage.write(key, encoded);
+  }
+}
+
+/// Keep just the current account's feed, independently of its watch history.
+class NotificationCache {
+  NotificationCache(this.storage);
+  final DeviceStorage storage;
+  static const key = 'baha.account.notifications.v1';
+
+  Future<List<AnimeNotification>?> load(String owner) async {
+    try {
+      final raw = await storage.read(key);
+      if (raw == null || raw.isEmpty || _tooLarge(raw)) return null;
+      final data = jsonDecode(raw) as Json;
+      if (data['owner'] != owner) return null;
+      return AnimeNotification.parseList(data['items'] as List);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> save(String owner, List<AnimeNotification> items) {
+    final data = jsonEncode({'owner': owner, 'items': items});
+    return storage.write(key, _tooLarge(data) ? '' : data);
+  }
+
+  Future<void> clear() => storage.write(key, '');
+
+  Future<Iterable<String>> readIds(String owner) async {
+    try {
+      final raw = await storage.read('baha.notifications.read.$owner');
+      if (raw == null || _tooLarge(raw)) return const [];
+      return (jsonDecode(raw) as List)
+          .cast<String>()
+          .take(500)
+          .toList()
+          .reversed;
+    } catch (_) {
+      return const [];
+    }
   }
 }
 
